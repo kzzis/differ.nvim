@@ -1,0 +1,10 @@
+local config = require("differ.config")
+
+describe("config", function()
+  it("merges user options over defaults", function()
+    local o = config.setup({ ui = { files_width = 40 } })
+    assert.are.equal(40, o.ui.files_width)
+    assert.are.equal(50, o.ui.chat_width)
+    assert.is_true(o.ai.read_only)
+  end)
+end)

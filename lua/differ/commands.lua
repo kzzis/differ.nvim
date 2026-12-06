@@ -1,0 +1,85 @@
+local M = {}
+
+function M.register()
+  local function session()
+    return require("differ.review.session")
+  end
+  local cmd = vim.api.nvim_create_user_command
+  cmd("Differ", function()
+    session().open()
+  end, { desc = "Open the AI review UI" })
+  cmd("DifferClose", function()
+    session().close()
+  end, { desc = "Close the AI review UI" })
+  cmd("DifferRefresh", function()
+    session().refresh()
+  end, { desc = "Reload changes from git" })
+  cmd("DifferToggleChat", function()
+    session().toggle_chat()
+  end, { desc = "Show/hide the conversation pane" })
+  cmd("DifferToggleFiles", function()
+    session().toggle_files()
+  end, { desc = "Show/hide the changed files pane" })
+  cmd("DifferExplain", function(o)
+    session().explain(o.args ~= "" and o.args or nil, o.range > 0 and { o.line1, o.line2 } or nil)
+  end, { nargs = "*", range = true, desc = "Explain why the hunk under the cursor was implemented this way (note under the hunk)" })
+  cmd("DifferExplainToggle", function()
+    session().explain_toggle()
+  end, { desc = "Show/hide the notes under the hunks" })
+  cmd("DifferExplainClear", function()
+    session().explain_clear()
+  end, { desc = "Remove all notes" })
+  cmd("DifferComment", function(o)
+    session().comment(o.range > 0 and { o.line1, o.line2 } or nil)
+  end, { range = true, desc = "Comment on the diff line (or the selected lines)" })
+  cmd("DifferComments", function()
+    session().comments_list()
+  end, { desc = "List the review comments" })
+  cmd("DifferCommentsClear", function()
+    session().comments_clear()
+  end, { desc = "Remove all review comments" })
+  cmd("DifferSubmit", function()
+    session().comment_submit()
+  end, { desc = "Send the review comments as a change request" })
+  cmd("DifferAsk", function(o)
+    local scope = o.fargs[1]
+    if o.range > 0 then
+      session().ask("selection", { o.line1, o.line2 })
+    else
+      session().ask(scope or "hunk")
+    end
+  end, {
+    nargs = "?",
+    range = true,
+    complete = function()
+      return { "hunk", "file", "all" }
+    end,
+    desc = "Ask the AI about the hunk/file/all changes (or the selected diff lines)",
+  })
+  cmd("DifferCancel", function()
+    session().cancel()
+  end, { desc = "Cancel the running AI request" })
+  cmd("DifferTerminal", function()
+    session().terminal()
+  end, { desc = "Continue the AI conversation in the real Claude Code UI" })
+  cmd("DifferEdit", function()
+    session().edit(nil, true)
+  end, { desc = "Continue the Claude Code session that may edit files" })
+  cmd("DifferTerminalLog", function()
+    session().terminal_log()
+  end, { desc = "Show the output of the last Claude Code view" })
+  cmd("DifferBack", function()
+    session().back()
+  end, { desc = "Return from a shown source to the diff" })
+  cmd("DifferReset", function()
+    session().reset_chat()
+  end, { desc = "Start a new AI conversation" })
+  cmd("DifferNextHunk", function()
+    session().step_hunk(1)
+  end, { desc = "Go to the next hunk" })
+  cmd("DifferPrevHunk", function()
+    session().step_hunk(-1)
+  end, { desc = "Go to the previous hunk" })
+end
+
+return M

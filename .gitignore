@@ -1,0 +1,9 @@
+experiments/out/
+claudecode-README.md
+diffview-README.md
+.nvimlog
+.claude/
+.deps/
+doc/tags
+docs/
+experiments/

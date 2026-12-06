@@ -1,0 +1,1748 @@
+local config = require("differ.config")
+local git = require("differ.git")
+local layout = require("differ.ui.layout")
+local files_ui = require("differ.ui.files")
+local diff_ui = require("differ.ui.diff")
+local chat_ui = require("differ.ui.chat")
+local conversation = require("differ.review.conversation")
+local context = require("differ.review.context")
+local prompt = require("differ.ai.prompt")
+local nav = require("differ.navigation")
+local explain = require("differ.review.explain")
+local comments = require("differ.review.comments")
+local syntax = require("differ.ui.syntax")
+
+local M = {}
+
+---@class DifferSession
+---@field layout DifferLayout
+---@field root string
+---@field base string
+---@field files DifferChange[]
+---@field selected integer
+---@field rendered DifferRendered
+---@field refreshing boolean
+---@field dirty boolean a refresh was requested while one was running
+---@field sig string signature of the displayed changes
+---@field watch { stop: fun() }?
+---@field conv DifferConversation
+---@field refmap table<integer, DifferReference> chat line -> reference
+---@field term_log integer? buffer with the output of the last Claude Code view
+---@field log_view { prev_width: integer, buf: integer }? set while the chat pane shows that output
+---@field comments DifferComment[] review comments, in the order they were written
+---@field comment_seq integer
+---@field explain { notes: table<string, DifferNote>, visible: boolean, handles: table<string, DifferHandle>, adapter: DifferAdapter? }
+---@field skip_release boolean? the next button release ends a double click
+---@field chat_width integer? width the chat was rendered for
+---@field files_width integer? width the file list was rendered for
+---@field spinner uv.uv_timer_t?
+---@field pending DifferContext? what the next question is about (set by `a`)
+---@field view { wo: table, map_buf: integer?, map_lhs: string[]? }? set while the centre pane shows a source instead of the diff
+---@field term { job: integer, buf: integer }? the real Claude Code UI, shown in the chat window
+
+---@type DifferSession?
+local S
+local opening = false
+local augroup = vim.api.nvim_create_augroup("differ", { clear = true })
+
+local function notify(msg, level)
+  vim.notify("[differ] " .. msg, level or vim.log.levels.INFO)
+end
+
+---@return DifferSession?
+function M.get()
+  if S and not vim.api.nvim_tabpage_is_valid(S.layout.tab) then
+    S = nil
+  end
+  return S
+end
+
+local function win_ok(w)
+  return w and vim.api.nvim_win_is_valid(w)
+end
+
+local function set_lines(buf, lines)
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+end
+
+local function render_files()
+  local win = S.layout.wins.files
+  local width = win_ok(win) and vim.api.nvim_win_get_width(win) or config.options.ui.files_width
+  S.files_width = width
+  files_ui.apply(S.layout.bufs.files, files_ui.render(S.files, { width = width }))
+end
+
+local function render_diff()
+  local file = S.files[S.selected]
+  local r = diff_ui.render(file)
+  local ui = config.options.ui
+  if file then
+    if ui.word_diff then
+      pcall(diff_ui.word_marks, r)
+    end
+    if ui.syntax then
+      pcall(diff_ui.syntax_marks, r, file.path)
+    end
+  end
+  S.rendered = r
+  diff_ui.apply(S.layout.bufs.diff, r)
+  M.draw_notes()
+end
+
+local function stop_spinner(sess)
+  if sess.spinner then
+    sess.spinner:stop()
+    sess.spinner:close()
+    sess.spinner = nil
+  end
+end
+
+local function render_chat()
+  if not S then
+    return
+  end
+  local sess = S
+  local keys = config.options.keys
+  sess.refmap = chat_ui.apply(sess.layout.bufs.chat, sess.layout.wins.chat, sess.conv, keys)
+  -- animate the spinner in the winbar while the AI works
+  if sess.conv.busy and not sess.spinner then
+    local frame = 0
+    sess.spinner = vim.uv.new_timer()
+    sess.spinner:start(
+      100,
+      100,
+      vim.schedule_wrap(function()
+        frame = frame + 1
+        local w = sess.layout.wins.chat
+        if S == sess and win_ok(w) then
+          vim.wo[w].winbar = chat_ui.winbar(sess.conv, keys, frame)
+        end
+      end)
+    )
+  elseif not sess.conv.busy then
+    stop_spinner(sess)
+  end
+end
+
+--- Cheap content signature, used to skip redraws when nothing changed.
+---@param files DifferChange[]
+local function signature(files)
+  local parts = {}
+  for _, f in ipairs(files) do
+    parts[#parts + 1] = table.concat({ f.path, f.old_path or "", f.status, f.added, f.deleted, tostring(f.binary), tostring(f.staged) }, "\1")
+    for _, h in ipairs(f.hunks) do
+      parts[#parts + 1] = h.old_start .. "," .. h.new_start
+      for _, l in ipairs(h.lines) do
+        parts[#parts + 1] = l.type .. l.text
+      end
+    end
+  end
+  return vim.fn.sha256(table.concat(parts, "\n"))
+end
+
+--- Select a file by index and show its diff.
+---@param idx integer
+function M.select(idx)
+  if not S or #S.files == 0 then
+    return
+  end
+  M.back()
+  S.selected = math.max(1, math.min(idx, #S.files))
+  render_diff()
+  if win_ok(S.layout.wins.files) then
+    vim.api.nvim_win_set_cursor(S.layout.wins.files, { files_ui.line_of(S.selected), 0 })
+  end
+  if win_ok(S.layout.wins.diff) then
+    vim.api.nvim_win_set_cursor(S.layout.wins.diff, { 1, 0 })
+  end
+end
+
+function M.step_file(dir)
+  if S then
+    M.select(S.selected + dir)
+  end
+end
+
+---@param dir 1|-1
+---@param count integer? like Vim's ]c, `3]c` moves three hunks
+function M.step_hunk(dir, count)
+  if not S or not win_ok(S.layout.wins.diff) then
+    return
+  end
+  M.back()
+  local win = S.layout.wins.diff
+  local cur = vim.api.nvim_win_get_cursor(win)[1]
+  local target
+  for _ = 1, math.max(count or 1, 1) do
+    local nxt = diff_ui.find_hunk(S.rendered.hunks, target or cur, dir)
+    if not nxt then
+      break
+    end
+    target = nxt
+  end
+  if not target then
+    return notify(dir == 1 and "No next hunk" or "No previous hunk")
+  end
+  vim.api.nvim_set_current_win(win)
+  vim.api.nvim_win_set_cursor(win, { target, 0 })
+end
+
+--- Open the source file for the diff line under the cursor, in a new tab page.
+function M.open_source()
+  if not S then
+    return
+  end
+  local file = S.files[S.selected]
+  local lnum = vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1]
+  local src = diff_ui.source_at(S.rendered, lnum)
+  if not file or not src then
+    return
+  end
+  if src.deleted then
+    return M.show_old(file.old_path or file.path, src.line, nil)
+  end
+  if file.status == "D" then
+    return notify("File was deleted", vim.log.levels.WARN)
+  end
+  vim.cmd.tabedit(vim.fn.fnameescape(S.root .. "/" .. file.path))
+  local last = vim.api.nvim_buf_line_count(0)
+  pcall(vim.api.nvim_win_set_cursor, 0, { math.max(1, math.min(src.line or 1, last)), 0 })
+  vim.cmd("normal! zz")
+end
+
+local function on_files_open()
+  local lnum = vim.api.nvim_win_get_cursor(0)[1]
+  local idx = files_ui.index_at(lnum, #S.files)
+  if idx then
+    M.select(idx)
+    if win_ok(S.layout.wins.diff) then
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+    end
+  end
+end
+
+function M.next_pane()
+  if not S then
+    return
+  end
+  local order = {}
+  for _, k in ipairs({ "files", "diff", "chat", "input" }) do
+    if win_ok(S.layout.wins[k]) then
+      order[#order + 1] = S.layout.wins[k]
+    end
+  end
+  local cur = vim.api.nvim_get_current_win()
+  for i, w in ipairs(order) do
+    if w == cur then
+      return vim.api.nvim_set_current_win(order[i % #order + 1])
+    end
+  end
+  vim.api.nvim_set_current_win(order[1])
+end
+
+function M.toggle_chat()
+  if S then
+    layout.toggle_chat(S.layout, config.options)
+    render_chat()
+    M.update_bar()
+  end
+end
+
+function M.toggle_files()
+  if not S then
+    return
+  end
+  if layout.toggle_files(S.layout, config.options) then
+    render_files()
+    local win = S.layout.wins.files
+    if S.selected and #S.files > 0 then
+      pcall(vim.api.nvim_win_set_cursor, win, { files_ui.line_of(S.selected), 0 })
+    end
+  end
+  M.update_bar()
+end
+
+-- The centre pane's top bar: what it shows on the left, clickable pane toggles on the right.
+function M.update_bar()
+  if not S or not win_ok(S.layout.wins.diff) then
+    return
+  end
+  local function toggle(shown, label, fn)
+    return "%@v:lua." .. fn .. "@%#" .. (shown and "DifferKey" or "DifferMeta") .. "#" .. label .. "%*%T"
+  end
+  local files = toggle(win_ok(S.layout.wins.files), " ◧ Files ", "differ_click_files")
+  local chat = toggle(win_ok(S.layout.wins.chat), " Chat ◨ ", "differ_click_chat")
+  vim.wo[S.layout.wins.diff].winbar = (S.view and S.view.bar_left or "") .. "%=" .. files .. chat
+end
+
+-- Statusline click handlers must be global functions.
+_G.differ_click_files = function()
+  vim.schedule(M.toggle_files)
+end
+_G.differ_click_chat = function()
+  vim.schedule(M.toggle_chat)
+end
+
+--- Position of the last mouse click as { win, line, col }, or nil.
+---@return { win: integer, line: integer, col: integer }?
+local function mouse()
+  local m = vim.fn.getmousepos()
+  if not m or m.winid == 0 or m.line == 0 then
+    return nil
+  end
+  return { win = m.winid, line = m.line, col = math.max(m.column - 1, 0) }
+end
+
+--- Click in the file list: select that file (a double click also moves into the diff).
+---@param double boolean?
+function M.click_files(double)
+  local m = S and mouse()
+  if not (m and m.win == S.layout.wins.files) then
+    return
+  end
+  if not double and S.skip_release then
+    S.skip_release = nil -- the release that ends a double click
+    return
+  end
+  S.skip_release = double or nil
+  vim.api.nvim_set_current_win(m.win)
+  local idx = files_ui.index_at(m.line, #S.files)
+  if not idx then
+    return
+  end
+  vim.api.nvim_win_set_cursor(m.win, { m.line, 0 })
+  M.select(idx)
+  if double and win_ok(S.layout.wins.diff) then
+    vim.api.nvim_set_current_win(S.layout.wins.diff)
+  end
+end
+
+--- Click in the chat: a code location opens in the centre pane; anywhere else works as usual.
+function M.click_chat()
+  local m = S and mouse()
+  -- ending a drag selection is not a click
+  if not (m and m.win == S.layout.wins.chat) or vim.fn.mode():match("^[vV\22]") then
+    return
+  end
+  local link = chat_ui.link_at(S.layout.bufs.chat, m.line, m.col)
+  if not link then
+    return
+  end
+  vim.api.nvim_set_current_win(m.win)
+  pcall(vim.api.nvim_win_set_cursor, m.win, { m.line, m.col })
+  M.show_source(link.ref, link.sig)
+end
+
+local function setup_keymaps()
+  local keys = config.options.keys
+  local function map(buf, name, fn, desc)
+    local lhs = keys[name]
+    if lhs then
+      vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true, desc = "differ: " .. desc })
+    end
+  end
+  local panes = { S.layout.bufs.files, S.layout.bufs.diff, S.layout.bufs.chat }
+  for _, buf in ipairs(panes) do
+    map(buf, "close", M.close, "close")
+    map(buf, "refresh", M.refresh, "refresh")
+    map(buf, "next_pane", M.next_pane, "next pane")
+    map(buf, "toggle_chat", M.toggle_chat, "toggle chat")
+    map(buf, "toggle_files", M.toggle_files, "toggle file list")
+  end
+  local b = S.layout.bufs
+  -- Mouse: act when the button is released, so that dragging to select text keeps working.
+  local function click(buf, lhs, fn, desc)
+    vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, desc = "differ: " .. desc })
+  end
+  click(b.files, "<LeftRelease>", function() M.click_files(false) end, "select file")
+  click(b.files, "<2-LeftMouse>", function() M.click_files(true) end, "open file diff")
+  click(b.chat, "<LeftRelease>", M.click_chat, "open reference")
+  map(b.diff, "explain", function() M.explain_ask() end, "explain the hunk (type a question)")
+  map(b.diff, "explain_quick", function() M.explain() end, "explain the hunk (default question)")
+  for name, fn in pairs({ explain = M.explain_ask, explain_quick = M.explain }) do
+    if keys[name] then
+      vim.keymap.set("x", keys[name], function()
+        local a, c = vim.fn.line("v"), vim.fn.line(".")
+        vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+        local range = { math.min(a, c), math.max(a, c) }
+        if name == "explain" then
+          fn(range)
+        else
+          fn(nil, range)
+        end
+      end, { buffer = b.diff, nowait = true, silent = true, desc = "differ: explain the selected lines" })
+    end
+  end
+  map(b.diff, "explain_toggle", function() M.explain_toggle() end, "show / hide the notes")
+  map(b.diff, "comment", function() M.comment() end, "comment on the line")
+  map(b.diff, "comments", function() M.comments_list() end, "list the comments")
+  map(b.diff, "comment_submit", function() M.comment_submit() end, "send the comments as a change request")
+  if keys.comment then
+    vim.keymap.set("x", keys.comment, function()
+      local a, c = vim.fn.line("v"), vim.fn.line(".")
+      vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+      M.comment({ math.min(a, c), math.max(a, c) })
+    end, { buffer = b.diff, nowait = true, silent = true, desc = "differ: comment on the selected lines" })
+  end
+  map(b.files, "open", on_files_open, "show diff")
+  map(b.diff, "open", M.open_source, "jump to source")
+  for _, buf in ipairs({ b.files, b.diff }) do
+    map(buf, "next_hunk", function()
+      M.step_hunk(1, vim.v.count1)
+    end, "next hunk")
+    map(buf, "prev_hunk", function()
+      M.step_hunk(-1, vim.v.count1)
+    end, "previous hunk")
+    map(buf, "next_file", function()
+      M.step_file(vim.v.count1)
+    end, "next file")
+    map(buf, "prev_file", function()
+      M.step_file(-vim.v.count1)
+    end, "previous file")
+  end
+  -- Moving the cursor in the file list previews that file's diff.
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = augroup,
+    buffer = b.files,
+    callback = function()
+      local idx = S and files_ui.index_at(vim.api.nvim_win_get_cursor(0)[1], #S.files)
+      if idx and idx ~= S.selected then
+        M.select(idx)
+      end
+    end,
+  })
+  for _, buf in ipairs(panes) do
+    map(buf, "cancel", M.cancel, "cancel the AI request")
+    map(buf, "terminal", M.terminal, "continue in the real Claude Code UI")
+  end
+  map(b.chat, "open_ref", M.open_ref, "show the referenced code")
+  for _, buf in ipairs({ b.chat, b.diff }) do
+    map(buf, "terminal_log", M.terminal_log, "show the last Claude Code output")
+    map(buf, "terminal_edit", function() M.edit(nil, true) end, "continue the Claude Code edit session")
+  end
+  map(b.chat, "next_turn", function()
+    M.step_turn(1)
+  end, "next turn")
+  map(b.chat, "prev_turn", function()
+    M.step_turn(-1)
+  end, "previous turn")
+
+  -- Question box (below the chat pane)
+  local input_opts = { buffer = b.input, silent = true }
+  if keys.input_submit then
+    vim.keymap.set({ "i", "n" }, keys.input_submit, M.submit_input, vim.tbl_extend("force", input_opts, { desc = "differ: send" }))
+  end
+  if keys.input_newline then
+    vim.keymap.set("i", keys.input_newline, function()
+      vim.api.nvim_feedkeys(vim.keycode("<CR>"), "n", false) -- "n": do not trigger the send mapping
+    end, vim.tbl_extend("force", input_opts, { desc = "differ: new line" }))
+  end
+  vim.keymap.set("n", "<Esc>", function()
+    if S and win_ok(S.layout.wins.diff) then
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+    end
+  end, vim.tbl_extend("force", input_opts, { desc = "differ: back to the diff" }))
+  map(b.input, "cancel", M.cancel, "cancel the AI request")
+  vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+    group = augroup,
+    buffer = b.input,
+    callback = M.update_input_bar,
+  })
+  map(b.files, "ask", function()
+    M.ask("file")
+  end, "ask about the file")
+  map(b.diff, "ask", function()
+    M.ask("hunk")
+  end, "ask about the hunk")
+  map(b.chat, "ask", M.ask_followup, "follow-up question")
+  if keys.ask then
+    vim.keymap.set("x", keys.ask, function()
+      local a, c = vim.fn.line("v"), vim.fn.line(".")
+      vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+      M.ask("selection", { math.min(a, c), math.max(a, c) })
+    end, { buffer = b.diff, nowait = true, silent = true, desc = "differ: ask about the selection" })
+  end
+end
+
+local INPUT_NS = vim.api.nvim_create_namespace("differ-input")
+
+local function esc(text)
+  return (text:gsub("%%", "%%%%"))
+end
+
+--- Refresh the question box: title bar (what the question is about) and the empty-state placeholder.
+function M.update_input_bar()
+  local s = M.get()
+  if not s then
+    return
+  end
+  local keys = config.options.keys
+  local buf, win = s.layout.bufs.input, s.layout.wins.input
+  local target, placeholder
+  if s.pending then
+    target, placeholder = "about " .. s.pending.label .. (s.pending.note and " (with the note)" or ""), "Type your question…"
+  elseif #s.conv.entries > 0 then
+    target, placeholder = "follow-up", "Ask a follow-up…"
+  else
+    target, placeholder = "no target yet", "Press " .. (keys.ask or "a") .. " on a hunk, a selection or a file first"
+  end
+  if win_ok(win) then
+    local hints = {}
+    if keys.input_submit then
+      hints[#hints + 1] = esc(keys.input_submit) .. " send"
+    end
+    if keys.input_newline then
+      hints[#hints + 1] = esc(keys.input_newline) .. " newline"
+    end
+    vim.wo[win].winbar = "%#DifferUserTitle# ↳ " .. esc(target) .. "%*%=%#DifferMeta#" .. table.concat(hints, " · ") .. " %*"
+  end
+  vim.api.nvim_buf_clear_namespace(buf, INPUT_NS, 0, -1)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  if #lines == 1 and lines[1] == "" then
+    vim.api.nvim_buf_set_extmark(buf, INPUT_NS, 0, 0, { virt_text = { { placeholder, "DifferMeta" } }, virt_text_pos = "overlay" })
+  end
+end
+
+local function show_chat()
+  M.terminal_log_close() -- the chat pane may be showing Claude Code's old output
+  if S and not win_ok(S.layout.wins.chat) then
+    layout.toggle_chat(S.layout, config.options)
+    render_chat()
+    M.update_bar()
+  end
+  M.update_input_bar()
+end
+
+--- Put the cursor in the question box (showing the chat pane first if it is hidden).
+local function focus_input()
+  show_chat()
+  if S and win_ok(S.layout.wins.input) then
+    vim.api.nvim_set_current_win(S.layout.wins.input)
+    vim.cmd("startinsert!")
+  end
+end
+
+--- The diff lines a cursor position or a range stands for: the first diff line in it and the lines
+--- that follow inside the same hunk (a selection never spans hunks).
+---@param s DifferSession
+---@param range { [1]: integer, [2]: integer }?
+---@return { file: DifferChange, hi: integer, hunk: DifferHunk, first: integer, last: integer, first_row: integer, last_row: integer }?
+local function resolve_range(s, range)
+  local file = s.files[s.selected]
+  local a, b
+  if range and range[1] then
+    a, b = math.min(range[1], range[2]), math.max(range[1], range[2])
+  else
+    a = vim.api.nvim_win_get_cursor(s.layout.wins.diff)[1]
+    b = a
+  end
+  local map = s.rendered.map
+  local first_row
+  for r = a, b do
+    local e = map[r]
+    if e and e.kind == "line" then
+      first_row = r
+      break
+    end
+  end
+  if not (file and first_row) then
+    return nil
+  end
+  local hi = map[first_row].hunk
+  local last_row = first_row
+  for r = first_row + 1, b do
+    local e = map[r]
+    if e and e.kind == "line" and e.hunk == hi then
+      last_row = r
+    else
+      break
+    end
+  end
+  local header = s.rendered.hunks[hi]
+  return { file = file, hi = hi, hunk = file.hunks[hi], first = first_row - header, last = last_row - header, first_row = first_row, last_row = last_row }
+end
+
+--- Choose what to ask about, then type the question in the box below the chat.
+---@param scope "hunk"|"selection"|"file"|"all"
+---@param range { [1]: integer, [2]: integer }? diff-buffer lines (selection)
+function M.ask(scope, range)
+  local s = M.get()
+  if not s then
+    return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
+  end
+  if s.conv.busy then
+    return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":DifferCancel") .. ")", vim.log.levels.WARN)
+  end
+  local lines = range
+  if scope == "hunk" and not lines then
+    lines = { vim.api.nvim_win_get_cursor(s.layout.wins.diff)[1] }
+  end
+  local ctx, err = context.build(scope, s, lines, config.options.ai.exclude)
+  if not ctx then
+    return notify(err, vim.log.levels.WARN)
+  end
+  -- An inline note about this code (K) comes along: the chat starts from it.
+  if scope == "hunk" or scope == "selection" then
+    local file = s.files[s.selected]
+    local hunk, first, last
+    if scope == "selection" then
+      local r = resolve_range(s, lines)
+      hunk, first, last = r and r.hunk, r and r.first, r and r.last
+    else
+      local e = s.rendered.map[lines[1]]
+      hunk = e and e.hunk and file.hunks[e.hunk] or nil
+    end
+    if hunk then
+      local base = explain.hunk_key(file.path, hunk)
+      local note = (first and s.explain.notes[explain.range_key(base, first, last)]) or s.explain.notes[base]
+      if note and note.state == "done" and note.text and vim.trim(note.text) ~= "" then
+        ctx.note = { question = note.question, text = note.text }
+      end
+    end
+  end
+  s.pending = ctx
+  focus_input()
+end
+
+--- Ask a follow-up in the running conversation (no new diff context).
+function M.ask_followup()
+  local s = M.get()
+  if not s then
+    return
+  end
+  if #s.conv.entries == 0 then
+    return notify("Start with a question about the diff first (a)", vim.log.levels.WARN)
+  end
+  s.pending = nil
+  focus_input()
+end
+
+--- Send a question: about the chosen part of the diff, or as a follow-up.
+---@param text string
+---@return boolean sent
+function M.submit(text)
+  local s = M.get()
+  if not s then
+    return false
+  end
+  text = vim.trim(text or "")
+  if text == "" then
+    return false
+  end
+  if s.conv.busy then
+    notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":DifferCancel") .. ")", vim.log.levels.WARN)
+    return false
+  end
+  local cfg = config.options
+  local args
+  if s.pending then
+    local ctx = s.pending
+    local built, truncated = prompt.build({
+      question = text,
+      scope = ctx.scope,
+      root = s.root,
+      base = s.base,
+      sections = ctx.sections,
+      max_chars = cfg.ai.max_context_chars,
+      earlier = ctx.note and { question = ctx.note.question, answer = ctx.note.text } or nil,
+    })
+    if truncated then
+      notify("The diff was truncated to ai.max_context_chars", vim.log.levels.WARN)
+    end
+    args = { question = text, prompt = built, label = ctx.label, meta = ctx.meta }
+  elseif #s.conv.entries > 0 then
+    args = { question = text, prompt = prompt.followup(text), label = "follow-up" }
+  else
+    notify("Choose what to ask about first: press " .. (cfg.keys.ask or "a") .. " on a hunk, a selection or a file", vim.log.levels.WARN)
+    return false
+  end
+  local note = s.pending and s.pending.note
+  s.pending = nil
+  vim.api.nvim_buf_set_lines(s.layout.bufs.input, 0, -1, false, { "" })
+  show_chat()
+  if note then
+    -- the chat starts from the inline note: its question and answer come first
+    table.insert(s.conv.entries, { role = "user", text = note.question, label = (args.label or "") .. " · note" })
+    table.insert(s.conv.entries, { role = "ai", text = note.text, done = true, references = {} })
+  end
+  s.conv:ask(args)
+  M.update_input_bar()
+  return true
+end
+
+--- Send the text typed in the question box.
+function M.submit_input()
+  local s = M.get()
+  if not s then
+    return
+  end
+  local text = table.concat(vim.api.nvim_buf_get_lines(s.layout.bufs.input, 0, -1, false), "\n")
+  if M.submit(text) then
+    vim.cmd("stopinsert")
+  end
+end
+
+--- Jump to the next/previous turn in the chat pane.
+---@param dir 1|-1
+function M.step_turn(dir)
+  if not (S and win_ok(S.layout.wins.chat)) then
+    return
+  end
+  local win = S.layout.wins.chat
+  local turns = vim.b[S.layout.bufs.chat].differ_turns or {}
+  local target = chat_ui.find_turn(turns, vim.api.nvim_win_get_cursor(win)[1], dir)
+  if target then
+    vim.api.nvim_win_set_cursor(win, { target, 0 })
+  end
+end
+
+-- Inline notes under a hunk ("why was it implemented this way") -----------------
+
+--- Draw the notes of the displayed file (virtual lines only).
+function M.draw_notes()
+  if not S then
+    return
+  end
+  local win = S.layout.wins.diff
+  local width = (win_ok(win) and vim.api.nvim_win_get_width(win) or 80) - 8
+  explain.apply(S.layout.bufs.diff, S.rendered, S.files[S.selected], S.explain, width)
+  comments.apply(S.layout.bufs.diff, S.rendered, S.files[S.selected], S.comments, width)
+end
+
+--- Ask why the hunk under the cursor was implemented this way and show the answer under it.
+---@param question string? default: explain.DEFAULT_QUESTION
+---@param range { [1]: integer, [2]: integer }? diff-buffer lines: explain just these lines instead of the whole hunk
+function M.explain(question, range)
+  local s = M.get()
+  if not s then
+    return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
+  end
+  M.back()
+  local file = s.files[s.selected]
+  local ctx, err, hunk, first, last
+  if range and range[1] then
+    local r = resolve_range(s, range)
+    if not r then
+      return notify("The selection contains no diff lines", vim.log.levels.WARN)
+    end
+    ctx, err = context.build("selection", s, { r.first_row, r.last_row }, config.options.ai.exclude)
+    hunk, first, last = r.hunk, r.first, r.last
+  else
+    local lnum = vim.api.nvim_win_get_cursor(s.layout.wins.diff)[1]
+    ctx, err = context.build("hunk", s, { lnum }, config.options.ai.exclude)
+    local e = s.rendered.map[lnum]
+    hunk = ctx and file.hunks[e.hunk]
+  end
+  if not ctx then
+    return notify(err, vim.log.levels.WARN)
+  end
+  local base = explain.hunk_key(file.path, hunk)
+  local key = first and explain.range_key(base, first, last) or base
+  local note = s.explain.notes[key]
+  if note and note.state == "pending" then
+    return notify("Already asking about this " .. (first and "selection" or "hunk"))
+  end
+  question = (question and vim.trim(question) ~= "") and vim.trim(question) or explain.DEFAULT_QUESTION
+  local text = prompt.build({
+    question = question .. "\n\n" .. explain.INSTRUCTIONS,
+    scope = ctx.scope,
+    root = s.root,
+    base = s.base,
+    sections = ctx.sections,
+    max_chars = config.options.ai.max_context_chars,
+  })
+  s.explain.notes[key] = { state = "pending", question = question, hunk = base, first = first, last = last }
+  s.explain.visible = true
+  M.draw_notes()
+
+  -- its own session: the notes do not become part of the chat's conversation
+  s.explain.adapter = s.explain.adapter or require("differ.ai").new(config.options)
+  local function settle(state, body)
+    if S ~= s or not s.explain.notes[key] then
+      return -- closed, or the hunk changed meanwhile
+    end
+    s.explain.handles[key] = nil
+    s.explain.notes[key] = { state = state, text = body, question = question, hunk = base, first = first, last = last }
+    M.draw_notes()
+    -- make sure the answer is on screen: bring it into view if it scrolled away
+    local win = s.layout.wins.diff
+    local cur_file = s.files[s.selected]
+    local header, stop
+    for i, hl in ipairs(s.rendered.hunks) do
+      if cur_file and cur_file.hunks[i] and explain.hunk_key(cur_file.path, cur_file.hunks[i]) == base then
+        header, stop = hl, (s.rendered.hunks[i + 1] or (#s.rendered.lines + 1)) - 1
+      end
+    end
+    if header and win_ok(win) and not s.view then
+      vim.api.nvim_win_call(win, function()
+        local cur = vim.api.nvim_win_get_cursor(win)[1]
+        local top = header + (first or 0)
+        local shown = header + (last or 0)
+        if (shown < vim.fn.line("w0") or shown > vim.fn.line("w$")) and cur >= header and cur <= stop then
+          -- the cursor is still in that hunk: go to the note's place so that the answer is in view
+          vim.fn.winrestview({ lnum = top, topline = math.max(top - 1, 1) })
+        end
+      end)
+    end
+    if state == "error" then
+      notify("Explanation failed: " .. tostring(body), vim.log.levels.WARN)
+    end
+  end
+  s.explain.handles[key] = s.explain.adapter:send({ prompt = text, question = question, meta = ctx.meta }, {
+    on_complete = function(resp)
+      settle("done", resp.message)
+    end,
+    on_error = function(msg)
+      settle("error", msg)
+    end,
+  })
+end
+
+--- Same, asking your own question (a box with the default question filled in).
+---@param range { [1]: integer, [2]: integer }?
+function M.explain_ask(range)
+  local s = M.get()
+  if not s then
+    return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
+  end
+  M.back()
+  if range and range[1] then
+    if not resolve_range(s, range) then
+      return notify("The selection contains no diff lines", vim.log.levels.WARN)
+    end
+  else
+    local entry = s.rendered.map[vim.api.nvim_win_get_cursor(s.layout.wins.diff)[1]]
+    if not (entry and entry.hunk) then
+      return notify("Put the cursor inside a hunk", vim.log.levels.WARN) -- before asking for a question
+    end
+  end
+  vim.ui.input({ prompt = "Ask about this code: ", default = explain.DEFAULT_QUESTION }, function(input)
+    if input then
+      M.explain(input, range)
+    end
+  end)
+end
+
+--- Show or hide all notes.
+function M.explain_toggle()
+  if not S then
+    return
+  end
+  S.explain.visible = not S.explain.visible
+  M.draw_notes()
+  notify(S.explain.visible and "Notes shown" or "Notes hidden")
+end
+
+--- Forget all notes (and stop the running requests).
+function M.explain_clear()
+  if not S then
+    return
+  end
+  for _, handle in pairs(S.explain.handles) do
+    handle.cancel()
+  end
+  S.explain.handles, S.explain.notes = {}, {}
+  M.draw_notes()
+end
+
+-- Review comments and the change request ----------------------------------------
+
+--- Comment on the line under the cursor (or the given diff-buffer range). On a line that already has
+--- a comment this edits it; an empty text deletes it.
+---@param range { [1]: integer, [2]: integer }?
+function M.comment(range)
+  local s = M.get()
+  if not s then
+    return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
+  end
+  M.back()
+  local r = resolve_range(s, range)
+  if not r then
+    return notify("Put the cursor on a diff line", vim.log.levels.WARN)
+  end
+  local file, hi, hunk, first, last = r.file, r.hi, r.hunk, r.first, r.last
+  local existing = comments.find_at(s.comments, file, hi, first)
+  vim.ui.input({
+    prompt = existing and "Edit comment: " or "Comment: ",
+    default = existing and existing.text or nil,
+  }, function(input)
+    if input == nil or S ~= s then
+      return
+    end
+    input = vim.trim(input)
+    if existing then
+      if input == "" then
+        for i, c in ipairs(s.comments) do
+          if c == existing then
+            table.remove(s.comments, i)
+            break
+          end
+        end
+      else
+        existing.text = input
+      end
+    elseif input ~= "" then
+      s.comment_seq = s.comment_seq + 1
+      table.insert(s.comments, comments.create(file, hunk, first, last, input, s.comment_seq))
+    else
+      return
+    end
+    comments.reanchor(s.comments, s.files) -- in case the changes were reloaded meanwhile
+    M.draw_notes()
+  end)
+end
+
+---@param c DifferComment
+local function comment_line(c)
+  return string.format("%s — %s%s", comments.label(c), (c.text:gsub("%s*\n%s*", " ")), c.outdated and "  (outdated)" or "")
+end
+
+--- Choose a comment to jump to, edit or delete.
+function M.comments_list()
+  local s = M.get()
+  if not s then
+    return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
+  end
+  if #s.comments == 0 then
+    return notify("No comments yet (" .. (config.options.keys.comment or ":DifferComment") .. " on a diff line)")
+  end
+  vim.ui.select(s.comments, { prompt = "Review comments", format_item = comment_line }, function(c)
+    if not c or S ~= s then
+      return
+    end
+    vim.ui.select({ "Jump", "Edit", "Delete" }, { prompt = comment_line(c) }, function(action)
+      if not action or S ~= s then
+        return
+      end
+      if action == "Delete" then
+        for i, x in ipairs(s.comments) do
+          if x == c then
+            table.remove(s.comments, i)
+            break
+          end
+        end
+        return M.draw_notes()
+      end
+      if c.outdated then
+        return notify("The code of this comment has changed; it stays in the request with its quoted lines", vim.log.levels.WARN)
+      end
+      for i, f in ipairs(s.files) do
+        if f.path == c.path then
+          if i ~= s.selected then
+            M.select(i)
+          end
+          local hi = comments.locate(f, c)
+          if hi and win_ok(s.layout.wins.diff) then
+            vim.api.nvim_set_current_win(s.layout.wins.diff)
+            vim.api.nvim_win_set_cursor(s.layout.wins.diff, { s.rendered.hunks[hi] + c.first, 0 })
+            if action == "Edit" then
+              M.comment()
+            end
+          end
+          return
+        end
+      end
+    end)
+  end)
+end
+
+--- Forget all comments.
+function M.comments_clear()
+  if S then
+    S.comments = {}
+    M.draw_notes()
+  end
+end
+
+--- Send the collected comments as a change request: to the chat, to Claude Code, or out as Markdown.
+function M.comment_submit()
+  local s = M.get()
+  if not s then
+    return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
+  end
+  if #s.comments == 0 then
+    return notify("No comments yet (" .. (config.options.keys.comment or ":DifferComment") .. " on a diff line)")
+  end
+  local ctx = { root = s.root, base = s.base }
+  local targets = {
+    { id = "chat", label = "Chat — ask the AI for the changes (read-only: nothing is edited)" },
+    { id = "code", label = "Claude Code — let it edit the files (it asks before every edit)" },
+    { id = "copy", label = "Copy as Markdown" },
+    { id = "file", label = "Save as a Markdown file" },
+  }
+  local function after_sent()
+    notify("Comments kept; remove them with :DifferCommentsClear")
+  end
+  vim.ui.select(targets, {
+    prompt = string.format("Send %d comment%s as a change request:", #s.comments, #s.comments == 1 and "" or "s"),
+    format_item = function(t)
+      return t.label
+    end,
+  }, function(t)
+    if not t or S ~= s then
+      return
+    end
+    if t.id == "chat" then
+      if s.conv.busy then
+        return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":DifferCancel") .. ")", vim.log.levels.WARN)
+      end
+      show_chat()
+      s.conv:ask({
+        question = comments.summary(s.comments),
+        prompt = comments.chat_prompt(s.comments, ctx),
+        label = "change request",
+        meta = { path = s.comments[1].path },
+      })
+      after_sent()
+    elseif t.id == "code" then
+      local choices = { "Yes, open Claude Code" }
+      if M.has_edit_session() then
+        choices = { "Yes, continue the earlier Claude Code session", "Yes, start a new session" }
+      end
+      choices[#choices + 1] = "Cancel"
+      vim.ui.select(choices, {
+        prompt = "Claude Code will be able to edit files in " .. s.root .. " (it asks before every edit). Continue?",
+      }, function(answer)
+        if not (answer and answer:find("^Yes") and S == s) then
+          return
+        end
+        M.edit(comments.edit_prompt(s.comments, ctx), answer:find("continue", 1, true) ~= nil)
+      end)
+    elseif t.id == "copy" then
+      local md = comments.format(s.comments)
+      vim.fn.setreg("+", md)
+      vim.fn.setreg('"', md)
+      notify(string.format("Copied %d comment%s as Markdown", #s.comments, #s.comments == 1 and "" or "s"))
+    elseif t.id == "file" then
+      local default = vim.fn.stdpath("state") .. "/differ/review-" .. os.date("%Y%m%d-%H%M%S") .. ".md"
+      vim.ui.input({ prompt = "Save to: ", default = default }, function(path)
+        if not path or vim.trim(path) == "" or S ~= s then
+          return
+        end
+        path = vim.fn.fnamemodify(vim.fn.expand(vim.trim(path)), ":p")
+        vim.fn.mkdir(vim.fn.fnamemodify(path, ":h"), "p")
+        if vim.fn.writefile(vim.split(comments.format(s.comments), "\n", { plain = true }), path) == 0 then
+          notify("Saved " .. path)
+        else
+          notify("Could not write " .. path, vim.log.levels.ERROR)
+        end
+      end)
+    end
+  end)
+end
+
+-- Showing code in the centre pane -------------------------------------------------
+
+local FLASH_NS = vim.api.nvim_create_namespace("differ-flash")
+
+---@param s DifferSession
+---@param path string repo-relative path from the AI
+---@return DifferChange?
+local function find_change(s, path)
+  for _, f in ipairs(s.files) do
+    if f.path == path or f.old_path == path then
+      return f
+    end
+  end
+end
+
+--- Resolve a reference path inside the repository; a bare file name is looked up in the file list.
+---@return DifferResolved?
+---@return string? err "outside"|"not_found"|"invalid"|"ambiguous"
+---@return string[]? candidates
+local function resolve_ref(s, file)
+  local r, err = nav.resolve(s.root, file)
+  if r then
+    return r
+  end
+  if err == "not_found" then
+    local cands = nav.find_candidates(s.root, file)
+    if #cands == 1 then
+      return nav.resolve(s.root, cands[1])
+    elseif #cands > 1 then
+      return nil, "ambiguous", cands
+    end
+  end
+  return nil, err
+end
+
+--- Read the code each reference points at, so the chat can show it under the reference.
+---@param entry DifferEntry
+function M.attach_snippets(entry)
+  local s = S
+  if not s then
+    return
+  end
+  entry.sig = s.sig
+  if config.options.review.follow_references and entry.references and entry.references[1] then
+    -- the centre pane goes to the first place the answer points at (the cursor stays where it is)
+    vim.schedule(function()
+      if S == s then
+        pcall(M.show_source, entry.references[1], nil, { focus = false, quiet = true })
+      end
+    end)
+  end
+  entry.snips = {}
+  for i, ref in ipairs(entry.references or {}) do
+    if i > 8 then
+      break
+    end
+    local line = tonumber(ref.line)
+    local lines, path
+    local change = type(ref.file) == "string" and find_change(s, ref.file) or nil
+    if ref.side == "old" or (change and change.status == "D") then
+      path = (change and change.old_path) or ref.file
+      if nav.safe_rel(path) then
+        lines = nav.old_version(s.root, s.base, path)
+      end
+    elseif type(ref.file) == "string" then
+      local r = resolve_ref(s, ref.file)
+      if r then
+        ref.file, path = r.rel, r.rel -- normalised (a bare name became a full path)
+        local stat = vim.uv.fs_stat(r.abs)
+        if stat and stat.size <= 1024 * 1024 then
+          lines = vim.fn.readfile(r.abs)
+        end
+      end
+    end
+    if lines and line then
+      local sn = nav.snippet(lines, line, tonumber(ref.end_line))
+      if sn then
+        sn.lang = syntax.lang_for(path)
+        entry.snips[i] = sn
+      end
+    end
+  end
+end
+
+---@param v table s.view
+local function clear_view_maps(v)
+  if v.map_buf and vim.api.nvim_buf_is_valid(v.map_buf) then
+    for _, lhs in ipairs(v.map_lhs or {}) do
+      pcall(vim.keymap.del, "n", lhs, { buffer = v.map_buf })
+    end
+  end
+  v.map_buf, v.map_lhs = nil, nil
+end
+
+--- Return the centre pane from a shown source to the diff.
+function M.back()
+  local s = S
+  if not s or not s.view then
+    return
+  end
+  local v = s.view
+  s.view = nil
+  clear_view_maps(v)
+  local win = s.layout.wins.diff
+  if win_ok(win) then
+    vim.api.nvim_win_set_buf(win, s.layout.bufs.diff)
+    for k, val in pairs(v.wo) do
+      vim.wo[win][k] = val
+    end
+    M.update_bar()
+  end
+end
+
+---@param buf integer
+local function flash(buf, line, end_line)
+  vim.api.nvim_buf_clear_namespace(buf, FLASH_NS, 0, -1)
+  local last = vim.api.nvim_buf_line_count(buf)
+  local to = nav.clamp_line(end_line or line, last)
+  for l = line, math.min(to, line + 30) do
+    pcall(vim.api.nvim_buf_set_extmark, buf, FLASH_NS, l - 1, 0, { line_hl_group = "Visual", priority = 50 })
+  end
+  vim.defer_fn(function()
+    if vim.api.nvim_buf_is_valid(buf) then
+      vim.api.nvim_buf_clear_namespace(buf, FLASH_NS, 0, -1)
+    end
+  end, 1500)
+end
+
+--- Highlight diff rows for a moment.
+---@param buf integer
+local function flash_rows(buf, from, to)
+  flash(buf, from, to)
+end
+
+--- Show a buffer in the centre pane (in place of the diff) with the given line in view.
+local function enter_source_view(buf, title, line, end_line, focus)
+  local s = S
+  local win = s and s.layout.wins.diff
+  if not (s and win_ok(win)) then
+    return
+  end
+  local wo = vim.wo[win]
+  if not s.view then
+    s.view = {
+      wo = {
+        number = wo.number,
+        relativenumber = wo.relativenumber,
+        signcolumn = wo.signcolumn,
+        cursorlineopt = wo.cursorlineopt,
+        wrap = wo.wrap,
+      },
+    }
+  else
+    clear_view_maps(s.view)
+  end
+  vim.api.nvim_win_set_buf(win, buf)
+  wo.number, wo.signcolumn, wo.cursorlineopt, wo.wrap = true, "auto", "both", false
+  local back = config.options.keys.back
+  s.view.bar_left = "%#DifferMeta# ◂ " .. esc(back or ":DifferBack") .. " / q  back to the diff %*  " .. esc(title)
+  M.update_bar()
+  -- Temporary keys on the shown file: back to the diff, or straight on to the next hunk / file.
+  local k = config.options.keys
+  local maps = {
+    { back, M.back },
+    { "q", M.back },
+    { k.next_hunk, function() M.step_hunk(1, vim.v.count1) end },
+    { k.prev_hunk, function() M.step_hunk(-1, vim.v.count1) end },
+    { k.next_file, function() M.step_file(1) end },
+    { k.prev_file, function() M.step_file(-1) end },
+  }
+  s.view.map_buf, s.view.map_lhs = buf, {}
+  for _, m in ipairs(maps) do
+    if m[1] and not vim.tbl_contains(s.view.map_lhs, m[1]) then
+      vim.keymap.set("n", m[1], m[2], { buffer = buf, silent = true, nowait = true, desc = "differ: back to the diff" })
+      s.view.map_lhs[#s.view.map_lhs + 1] = m[1]
+    end
+  end
+  if focus ~= false then
+    vim.api.nvim_set_current_win(win)
+  end
+  line = nav.clamp_line(line, vim.api.nvim_buf_line_count(buf))
+  pcall(vim.api.nvim_win_set_cursor, win, { line, 0 })
+  vim.api.nvim_win_call(win, function()
+    vim.cmd("normal! zz")
+  end)
+  flash(buf, line, end_line)
+end
+
+--- Show the version of a file at the diff base (read-only) in the centre pane.
+---@param rel string
+---@param line integer?
+---@param end_line integer?
+function M.show_old(rel, line, end_line, focus)
+  local s = M.get()
+  if not s then
+    return
+  end
+  if not nav.safe_rel(rel) then
+    return notify("Refused: " .. tostring(rel), vim.log.levels.WARN)
+  end
+  local lines, err = nav.old_version(s.root, s.base, rel)
+  if not lines then
+    return notify(err, vim.log.levels.WARN)
+  end
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].buftype, vim.bo[buf].bufhidden, vim.bo[buf].swapfile = "nofile", "wipe", false
+  pcall(vim.api.nvim_buf_set_name, buf, "differ://old/" .. rel)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  local ft = vim.filetype.match({ filename = rel })
+  if ft then
+    vim.bo[buf].filetype = ft
+  end
+  enter_source_view(buf, rel .. " (previous version)", line or 1, end_line, focus)
+end
+
+--- Show the code a reference points at in the centre pane. Every path from the AI is validated.
+---@param ref { file: string, line: integer?, end_line: integer?, side: string? }
+---@param sig string? signature of the changes when the answer was written
+---@param opts { focus: boolean?, quiet: boolean? }? focus = false keeps the cursor where it is (follow mode); quiet = no warnings
+function M.show_source(ref, sig, opts)
+  local s = M.get()
+  if not s then
+    return
+  end
+  opts = opts or {}
+  local focus = opts.focus
+  local function warn(msg)
+    if not opts.quiet then
+      notify(msg, vim.log.levels.WARN)
+    end
+  end
+  local line, end_line = tonumber(ref.line) or 1, tonumber(ref.end_line)
+  local change, change_idx = nil, nil
+  if type(ref.file) == "string" then
+    for i, f in ipairs(s.files) do
+      if f.path == ref.file or f.old_path == ref.file then
+        change, change_idx = f, i
+        break
+      end
+    end
+  end
+  if sig and s.sig and sig ~= s.sig then
+    warn("The files changed since this answer; the line may have moved")
+  end
+  -- A line that is part of the diff: move the diff itself there.
+  if change and not change.binary then
+    if change_idx ~= s.selected then
+      M.select(change_idx)
+    elseif s.view then
+      M.back()
+    end
+    local row = diff_ui.row_for(s.rendered, line, ref.side)
+    if row then
+      local win = s.layout.wins.diff
+      pcall(vim.api.nvim_win_set_cursor, win, { row, 0 })
+      vim.api.nvim_win_call(win, function()
+        vim.cmd("normal! zz")
+      end)
+      if focus ~= false then
+        vim.api.nvim_set_current_win(win)
+      end
+      if win_ok(s.layout.wins.files) then
+        pcall(vim.api.nvim_win_set_cursor, s.layout.wins.files, { files_ui.line_of(change_idx), 0 })
+      end
+      flash_rows(s.layout.bufs.diff, row, diff_ui.row_for(s.rendered, end_line or line, ref.side) or row)
+      return
+    end
+    -- not part of the diff: fall through and show the file itself
+  end
+  if ref.side == "old" or (change and change.status == "D") then
+    return M.show_old((change and change.old_path) or ref.file, line, end_line, focus)
+  end
+  local r, err, cands = resolve_ref(s, ref.file)
+  if not r then
+    if err == "ambiguous" then
+      if opts.quiet then
+        return
+      end
+      return vim.ui.select(cands, { prompt = "Which file is " .. ref.file .. "?" }, function(choice)
+        if choice and S == s then
+          M.show_source(vim.tbl_extend("force", ref, { file = choice }), sig, opts)
+        end
+      end)
+    elseif err == "outside" then
+      return warn("Refused: " .. tostring(ref.file) .. " is outside the repository")
+    end
+    return warn("File not found: " .. tostring(ref.file))
+  end
+  local buf = vim.fn.bufadd(r.abs)
+  vim.fn.bufload(buf)
+  if vim.bo[buf].filetype == "" then
+    local ft = vim.filetype.match({ buf = buf, filename = r.abs })
+    if ft then
+      vim.bo[buf].filetype = ft
+    end
+  end
+  enter_source_view(buf, r.rel .. ":" .. line, line, end_line, focus)
+end
+
+--- Show the code of the reference under the cursor in the chat pane.
+function M.open_ref()
+  local s = M.get()
+  if not (s and win_ok(s.layout.wins.chat)) then
+    return
+  end
+  local pos = vim.api.nvim_win_get_cursor(s.layout.wins.chat)
+  local link = chat_ui.link_at(s.layout.bufs.chat, pos[1], pos[2])
+  if not link then
+    return notify("No code location on this line")
+  end
+  M.show_source(link.ref, link.sig)
+end
+
+--- Continue the conversation in the real Claude Code UI, shown in the chat pane.
+---@param opts { write: boolean?, prompt: string?, session_id: string?, resume: boolean?, on_exit: fun(code: integer)? }? write: a session that may edit files (asking first), starting with `prompt`; session_id / resume continue an earlier one
+---@return boolean launched
+function M.terminal(opts)
+  local s = M.get()
+  if not s then
+    notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
+    return false
+  end
+  if s.term and opts and opts.write then
+    notify("Claude Code is already open in the chat pane; close it first", vim.log.levels.WARN)
+    return false
+  end
+  if s.term then
+    if win_ok(s.layout.wins.chat) then
+      vim.api.nvim_set_current_win(s.layout.wins.chat)
+      vim.cmd("startinsert")
+    end
+    return false
+  end
+  if s.conv.busy then
+    notify("The AI is still answering; wait or cancel first (the session cannot be used twice at once)", vim.log.levels.WARN)
+    return false
+  end
+  local adapter = s.conv.adapter
+  if not adapter.terminal_command then
+    notify("The '" .. config.options.ai.provider .. "' provider has no terminal UI", vim.log.levels.WARN)
+    return false
+  end
+  local argv, linked = adapter:terminal_command(opts)
+  if vim.fn.executable(argv[1]) ~= 1 then
+    notify("`" .. argv[1] .. "` was not found", vim.log.levels.ERROR)
+    return false
+  end
+
+  show_chat()
+  layout.close_input(s.layout) -- the TUI has its own input
+  local win = s.layout.wins.chat
+  local prev_width = vim.api.nvim_win_get_width(win)
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "hide" -- the output is kept after Claude Code exits (:DifferTerminalLog)
+  vim.api.nvim_win_set_buf(win, buf)
+  vim.api.nvim_win_set_width(win, math.max(prev_width, math.floor(vim.o.columns * 0.55)))
+  vim.wo[win].winbar = ""
+
+  ---@param keep boolean keep the buffer (its output) for :DifferTerminalLog
+  local function restore(keep)
+    if S ~= s then
+      if vim.api.nvim_buf_is_valid(buf) then
+        pcall(vim.api.nvim_buf_delete, buf, { force = true })
+      end
+      return
+    end
+    s.term = nil
+    if win_ok(s.layout.wins.chat) then
+      vim.api.nvim_win_set_buf(s.layout.wins.chat, s.layout.bufs.chat)
+      layout.style_chat(s.layout.wins.chat)
+      vim.api.nvim_win_set_width(s.layout.wins.chat, prev_width)
+      layout.open_input(s.layout)
+    end
+    if keep and vim.api.nvim_buf_is_valid(buf) then
+      if s.term_log and s.term_log ~= buf and vim.api.nvim_buf_is_valid(s.term_log) then
+        pcall(vim.api.nvim_buf_delete, s.term_log, { force = true })
+      end
+      s.term_log = buf
+    elseif vim.api.nvim_buf_is_valid(buf) then
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end
+    render_chat()
+    M.update_input_bar()
+    vim.cmd("stopinsert")
+  end
+
+  local job = -1
+  local ok, err = pcall(vim.api.nvim_win_call, win, function()
+    job = vim.fn.jobstart(argv, {
+      term = true,
+      cwd = s.root,
+      on_exit = function(_, code)
+        vim.schedule(function()
+          restore(true)
+          if opts and opts.on_exit then
+            opts.on_exit(code)
+          end
+        end)
+      end,
+    })
+  end)
+  if not ok or job <= 0 then
+    restore(false)
+    notify("Could not start " .. argv[1] .. (ok and "" or (": " .. tostring(err))), vim.log.levels.ERROR)
+    return false
+  end
+  s.term = { job = job, buf = buf }
+  vim.api.nvim_set_current_win(win)
+  vim.cmd("startinsert")
+  if not linked and not (opts and opts.write) then
+    notify("No AI session yet: started a new, separate Claude Code session")
+  end
+  return true
+end
+
+-- The Claude Code session that may edit files: one per repository, remembered while Neovim runs,
+-- so that it can be opened again and continued (its conversation is stored by Claude Code itself).
+---@type table<string, string> repository root -> session id
+local edit_sessions = {}
+
+--- Open the interactive Claude Code session that may edit files (it asks before every edit).
+---@param prompt string? first message
+---@param continue boolean? continue the earlier session of this repository instead of starting a new one
+function M.edit(prompt, continue)
+  local s = M.get()
+  if not s then
+    return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
+  end
+  local id = continue and edit_sessions[s.root] or nil
+  if continue and not id then
+    return notify("No earlier Claude Code edit session in this repository", vim.log.levels.WARN)
+  end
+  local resume = id ~= nil
+  id = id or require("differ.ai.adapters.claude").new_session_id()
+  local root = s.root
+  local launched = M.terminal({
+    write = true,
+    prompt = prompt,
+    session_id = id,
+    resume = resume,
+    on_exit = function(code)
+      if resume and code ~= 0 and edit_sessions[root] == id then
+        edit_sessions[root] = nil
+        notify("Claude Code could not continue that session; the next one starts fresh", vim.log.levels.WARN)
+      end
+    end,
+  })
+  if launched then
+    edit_sessions[root] = id
+  end
+end
+
+--- Whether an earlier edit session of this repository can be continued.
+---@return boolean
+function M.has_edit_session()
+  return S ~= nil and edit_sessions[S.root] ~= nil
+end
+
+--- Show the output of the last Claude Code view in the chat pane (read-only); q goes back to the chat.
+function M.terminal_log()
+  local s = M.get()
+  if not s then
+    return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
+  end
+  if s.term then
+    return notify("Claude Code is running in the chat pane")
+  end
+  local buf = s.term_log
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+    return notify("No Claude Code output yet")
+  end
+  show_chat()
+  local win = s.layout.wins.chat
+  local prev_width = vim.api.nvim_win_get_width(win)
+  layout.close_input(s.layout)
+  vim.api.nvim_win_set_buf(win, buf)
+  vim.api.nvim_win_set_width(win, math.max(prev_width, math.floor(vim.o.columns * 0.55)))
+  vim.wo[win].winbar = "%#DifferMeta# ◂ q back to the chat %*  Claude Code output"
+  s.log_view = { prev_width = prev_width, buf = buf }
+  for _, lhs in ipairs({ "q", "<BS>" }) do
+    vim.keymap.set("n", lhs, M.terminal_log_close, { buffer = buf, silent = true, nowait = true, desc = "differ: back to the chat" })
+  end
+  vim.api.nvim_set_current_win(win)
+  vim.cmd("stopinsert")
+end
+
+--- Return the chat pane from the Claude Code output to the chat.
+function M.terminal_log_close()
+  local s = S
+  if not (s and s.log_view) then
+    return
+  end
+  local v = s.log_view
+  s.log_view = nil
+  if vim.api.nvim_buf_is_valid(v.buf) then
+    for _, lhs in ipairs({ "q", "<BS>" }) do
+      pcall(vim.keymap.del, "n", lhs, { buffer = v.buf })
+    end
+  end
+  if win_ok(s.layout.wins.chat) then
+    vim.api.nvim_win_set_buf(s.layout.wins.chat, s.layout.bufs.chat)
+    layout.style_chat(s.layout.wins.chat)
+    vim.api.nvim_win_set_width(s.layout.wins.chat, v.prev_width)
+    layout.open_input(s.layout)
+  end
+  render_chat()
+  M.update_input_bar()
+end
+
+function M.cancel()
+  if S and S.conv:cancel() then
+    notify("Cancelled")
+  end
+end
+
+--- Forget the conversation and start a new one.
+function M.reset_chat()
+  if S then
+    S.conv:reset()
+  end
+end
+
+--- Open the review UI (or focus it if it is already open).
+function M.open()
+  local cur = M.get()
+  if cur then
+    return vim.api.nvim_set_current_tabpage(cur.layout.tab)
+  end
+  if opening then
+    return
+  end
+  opening = true
+  local cfg = config.options
+  git.changes({ base = cfg.git.base, include_untracked = cfg.git.include_untracked }, function(changes, err)
+    opening = false
+    if not changes then
+      return notify(err, vim.log.levels.ERROR)
+    end
+    if #changes.files == 0 then
+      return notify("No changes to review")
+    end
+    local ok_ai, adapter = pcall(require("differ.ai").new, cfg)
+    if not ok_ai then
+      return notify(tostring(adapter), vim.log.levels.ERROR)
+    end
+    S = {
+      layout = layout.open(cfg),
+      root = changes.root,
+      base = changes.base,
+      files = changes.files,
+      selected = 1,
+      rendered = diff_ui.render(nil),
+      refreshing = false,
+      dirty = false,
+      sig = signature(changes.files),
+      refmap = {},
+      explain = { notes = {}, visible = true, handles = {} },
+      comments = {},
+      comment_seq = 0,
+      conv = conversation.new(adapter, function()
+        render_chat()
+      end),
+    }
+    chat_ui.setup_highlights()
+    vim.api.nvim_create_autocmd("ColorScheme", { group = augroup, callback = chat_ui.setup_highlights })
+    S.conv.on_done = M.attach_snippets
+    M.update_bar()
+    S.conv.root = changes.root
+    vim.api.nvim_create_autocmd("WinResized", {
+      group = augroup,
+      callback = function()
+        local w = S and S.layout.wins.chat
+        if w and win_ok(w) and vim.api.nvim_win_get_width(w) ~= S.chat_width then
+          S.chat_width = vim.api.nvim_win_get_width(w)
+          render_chat()
+        end
+      end,
+    })
+    -- the file list shortens directories to its width: redraw when the window is resized
+    vim.api.nvim_create_autocmd("WinResized", {
+      group = augroup,
+      callback = function()
+        local w = S and S.layout.wins.files
+        if w and win_ok(w) and vim.api.nvim_win_get_width(w) ~= S.files_width then
+          render_files()
+        end
+      end,
+    })
+    setup_keymaps()
+    render_chat()
+    M.update_input_bar()
+    render_files()
+    M.select(1)
+    if cfg.review.auto_refresh then
+      vim.api.nvim_create_autocmd({ "FocusGained", "BufWritePost" }, {
+        group = augroup,
+        callback = function()
+          if M.get() then
+            M.refresh()
+          end
+        end,
+      })
+      S.watch = require("differ.review.watch").start(changes.root, cfg.review.refresh_debounce_ms, function()
+        if M.get() then
+          M.refresh()
+        end
+      end)
+    end
+  end)
+end
+
+--- Re-read git changes; keeps the selected file and cursor positions where possible.
+function M.refresh()
+  if not S then
+    return
+  end
+  if S.refreshing then
+    S.dirty = true -- run again once the current refresh is done
+    return
+  end
+  local s = S
+  s.refreshing = true
+  local cfg = config.options
+  git.changes({ cwd = s.root, base = cfg.git.base, include_untracked = cfg.git.include_untracked }, function(changes, err)
+    s.refreshing = false
+    if S ~= s then
+      return -- closed meanwhile
+    end
+    if s.dirty then
+      s.dirty = false
+      vim.schedule(M.refresh)
+    end
+    if not changes then
+      return notify(err, vim.log.levels.ERROR)
+    end
+    local sig = signature(changes.files)
+    if sig == s.sig then
+      return -- nothing changed: leave the screen alone
+    end
+    s.sig = sig
+    local old = s.files[s.selected]
+    local old_path = old and old.path
+    local diff_win = s.layout.wins.diff
+    local cursor = win_ok(diff_win) and not s.view and vim.api.nvim_win_get_cursor(diff_win) or { 1, 0 }
+
+    s.files, s.root, s.base = changes.files, changes.root, changes.base
+    local idx = math.min(s.selected, math.max(#s.files, 1))
+    for i, f in ipairs(s.files) do
+      if f.path == old_path then
+        idx = i
+        break
+      end
+    end
+    s.selected = idx
+    for _, key in ipairs(explain.prune(s.explain.notes, s.files)) do
+      local handle = s.explain.handles[key]
+      if handle then
+        handle.cancel()
+        s.explain.handles[key] = nil
+      end
+    end
+    comments.reanchor(s.comments, s.files)
+    render_files()
+    render_diff()
+    if win_ok(s.layout.wins.files) and #s.files > 0 then
+      vim.api.nvim_win_set_cursor(s.layout.wins.files, { files_ui.line_of(idx), 0 })
+    end
+    local same = s.files[idx] and s.files[idx].path == old_path
+    if win_ok(diff_win) and not s.view then
+      local row = same and math.min(cursor[1], #s.rendered.lines) or 1
+      vim.api.nvim_win_set_cursor(diff_win, { math.max(row, 1), 0 })
+    end
+  end)
+end
+
+function M.close()
+  local cur = M.get()
+  if not cur then
+    return
+  end
+  M.back() -- remove the temporary key mapping from the shown file's buffer
+  S = nil
+  vim.api.nvim_clear_autocmds({ group = augroup })
+  cur.conv.on_change = function() end
+  cur.conv:cancel()
+  if cur.term_log and vim.api.nvim_buf_is_valid(cur.term_log) then
+    pcall(vim.api.nvim_buf_delete, cur.term_log, { force = true })
+  end
+  for _, handle in pairs(cur.explain.handles) do
+    handle.cancel()
+  end
+  if cur.term then
+    pcall(vim.fn.jobstop, cur.term.job)
+  end
+  stop_spinner(cur)
+  if cur.watch then
+    cur.watch.stop()
+  end
+  local tab = cur.layout.tab
+  if #vim.api.nvim_list_tabpages() > 1 then
+    vim.cmd(vim.api.nvim_tabpage_get_number(tab) .. "tabclose")
+  else
+    vim.cmd("enew")
+  end
+  for _, buf in pairs(cur.layout.bufs) do
+    if vim.api.nvim_buf_is_valid(buf) then
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end
+  end
+end
+
+return M

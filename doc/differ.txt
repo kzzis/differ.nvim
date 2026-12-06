@@ -1,0 +1,109 @@
+*differ.txt*  Review AI-written code with Claude inside Neovim
+
+==============================================================================
+INTRODUCTION                                                    *differ*
+
+Three panes: changed files, a unified diff and a conversation with Claude.
+Requires Neovim 0.11+, git and the Claude Code CLI (subscription login).
+The AI is read-only (Read, Grep, Glob).
+
+==============================================================================
+COMMANDS                                                *differ-commands*
+
+:Differ               Open the review tab.
+:DifferClose          Close it.
+:DifferRefresh        Reload the changes now (done automatically otherwise).
+:DifferExplain [question]
+                        Explain why the hunk under the cursor was implemented this
+                        way; the answer is shown as a note under the hunk.
+:DifferExplainToggle    Show or hide the notes.
+:DifferExplainClear     Remove all notes.
+:DifferEdit             Continue the Claude Code session that may edit files.
+:DifferTerminalLog      Show the output of the last Claude Code view (q: back).
+:DifferComment          Comment on the diff line (with a range: the selected lines).
+:DifferComments         List the comments: jump, edit or delete.
+:DifferCommentsClear    Remove all comments.
+:DifferSubmit           Send the comments as a change request: to the chat
+                        (read-only), to Claude Code (asks before every edit),
+                        or copy / save them as Markdown.
+:DifferAsk [scope]    Ask about "hunk" (default), "file" or "all"; with a
+                        range, about the selected diff lines.
+:DifferCancel         Cancel the running request.
+:DifferReset          Forget the conversation; the next question starts a
+                        new session.
+:DifferTerminal       Continue the same session in the real Claude Code UI
+                        inside the chat pane.
+:DifferBack           Return from a shown source to the diff.
+:DifferToggleChat     Show or hide the conversation pane (`toggle_chat` key).
+:DifferToggleFiles    Show or hide the changed files pane (`toggle_files` key).
+:DifferNextHunk       Move to the next hunk.
+:DifferPrevHunk       Move to the previous hunk.
+
+==============================================================================
+KEYS                                                        *differ-keys*
+
+All keys are buffer-local and can be changed or disabled (false) in
+`setup({ keys = { ... } })`.
+
+  next_hunk `]c`   prev_hunk `[c`    Hunk motion; accepts a count.
+  next_file `]f`   prev_file `[f`    File motion.
+  refresh `R`      close `q`         Refresh, close.
+  open `<CR>`                        Files: focus the diff. Diff: open the
+                                     source at the line (a deleted line shows
+                                     the previous version).
+  explain `K`                        Diff: question box (default filled in),
+                                     answer as a note under the hunk.
+  explain_quick `gK`                 Same with the default question, no box.
+  explain_toggle `gh`                Diff: show / hide the notes. `K` / `gK` also work
+                                     on a visual selection.
+  terminal_edit `gT`                 Continue the Claude Code edit session.
+  terminal_log `gL`                  Show the last Claude Code output (q: back).
+  comment `c`                        Diff: comment on the line / selection.
+  comments `gC`                      Diff: list the comments.
+  comment_submit `S`                 Diff: send the comments as a change request.
+  ask `a`                            Hunk / file / selection / follow-up.
+  cancel `<C-c>`                     Cancel the request.
+  open_ref `<CR>`                    Chat: show the referenced code.
+  back `<BS>`                        Shown source: back to the diff (`q` and
+                                     the hunk / file keys also work).
+  next_turn `]]`  prev_turn `[[`     Chat: move between turns.
+  input_submit `<CR>`                Question box: send.
+  input_newline `<C-j>`              Question box: new line.
+  terminal `T`                       Continue in the real Claude Code UI.
+  toggle_files `<leader>dl`          Show / hide the file list.
+  toggle_chat `<leader>dc`           Show / hide the conversation pane.
+
+Mouse: click a file to select it (double click: go to its diff); click a code
+location or file name in the chat to show it in the centre pane; click "Files"
+/ "Chat" in the centre pane's top bar to show or hide those panes. Clicks act
+when the button is released, so selecting text by dragging keeps working.
+
+==============================================================================
+CONFIGURATION                                           *differ-config*
+
+>lua
+  require("differ").setup({
+    ai = { provider = "claude", max_context_chars = 60000,
+           exclude = { ".env", "*.pem" },
+           claude = { cmd = "claude", model = nil, timeout_ms = 300000 } },
+    git = { base = nil, include_untracked = true },
+    ui = { files_width = 38, chat_width = 50, syntax = true, word_diff = true },
+    review = { auto_refresh = true, refresh_debounce_ms = 300,
+               follow_references = true },
+  })
+<
+
+Use `provider = "mock"` to try the UI without the CLI.
+
+Highlight groups: DifferUserBand, DifferAIBand, DifferUserTitle,
+DifferAITitle, DifferMeta, DifferRef, DifferKey, DifferError,
+DifferBusy, DifferCode, DifferSnippet, DifferSnippetHit, DifferDir.
+
+==============================================================================
+SAFETY                                                    *differ-safety*
+
+Every request passes `--tools Read,Grep,Glob --permission-mode dontAsk
+--strict-mcp-config`, also when resuming. Files matching `ai.exclude` are not
+sent. Paths returned by the AI must resolve to a file inside the repository.
+
+vim:tw=78:ft=help:norl:

@@ -1,0 +1,65 @@
+---@class DifferConfig
+---@field ai { provider: string, read_only: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer } }
+---@field git { base: string?, include_untracked: boolean }
+---@field ui { layout: string, files_width: integer, chat_width: integer, syntax: boolean, word_diff: boolean }
+---@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean }
+---@field keys table<string, string|false> buffer-local keymaps of the review UI (false disables)
+
+local M = {}
+
+---@type DifferConfig
+M.defaults = {
+  ai = {
+    provider = "claude", -- "claude" | "mock"
+    read_only = true, -- the PoC only supports read-only questions
+    max_context_chars = 60000, -- upper bound for the diff sent with a question
+    -- files whose diffs are never sent to the AI (matched against the path and the file name)
+    exclude = { ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "*.keystore", "secrets/**" },
+    claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
+  },
+  git = { base = nil, include_untracked = true }, -- nil: HEAD (or the empty tree before the first commit)
+  ui = { layout = "three-pane", files_width = 38, chat_width = 50, syntax = true, word_diff = true },
+  review = { persist = false, auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
+  -- Buffer-local keys. Pane movement is left to Vim (<C-w>...) and your own window mappings.
+  keys = {
+    open = "<CR>", -- file list: focus the diff / diff: jump to source
+    next_hunk = "]c", -- accepts a count, like Vim's diff-mode motion
+    prev_hunk = "[c",
+    next_file = "]f",
+    prev_file = "[f",
+    refresh = "R",
+    close = "q",
+    ask = "a", -- normal: current hunk (file list: current file); visual: selected lines; chat pane: follow-up
+    cancel = "<C-c>", -- cancel the running AI request
+    open_ref = "<CR>", -- chat pane: show the code of the reference under the cursor in the centre pane
+    back = "<BS>", -- centre pane: return from a shown source to the diff
+    next_turn = "]]", -- chat pane: next / previous question (folds: za, zM, zR)
+    prev_turn = "[[",
+    input_submit = "<CR>", -- question box: send (insert and normal mode)
+    input_newline = "<C-j>", -- question box: new line
+    explain = "K", -- diff: ask why this hunk was implemented this way (a box with the default question; Enter sends it, or edit it first)
+    explain_quick = "gK", -- diff: same, with the default question and no box
+    explain_toggle = "gh", -- diff: show / hide the notes
+    comment = "c", -- diff: comment on the line (visual: on the selected lines); the same key edits it, an empty text deletes it
+    comments = "gC", -- diff: list the comments
+    comment_submit = "S", -- diff: send the comments as a change request (chat / Claude Code / Markdown)
+    terminal_edit = "gT", -- continue the Claude Code session that may edit files (started from a change request)
+    terminal_log = "gL", -- show the output of the last Claude Code view again (q goes back)
+    terminal = "T", -- continue the conversation in the real Claude Code UI (:DifferTerminal)
+    next_pane = false,
+    toggle_chat = "<leader>dc", -- show / hide the conversation pane (:DifferToggleChat)
+    toggle_files = "<leader>dl", -- show / hide the file list (:DifferToggleFiles)
+  },
+}
+
+---@type DifferConfig
+M.options = vim.deepcopy(M.defaults)
+
+---@param opts table?
+---@return DifferConfig
+function M.setup(opts)
+  M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
+  return M.options
+end
+
+return M

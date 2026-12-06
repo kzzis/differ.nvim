@@ -1,0 +1,1840 @@
+local h = require("tests.helpers")
+local session = require("differ.review.session")
+local diff_ui = require("differ.ui.diff")
+local config = require("differ.config")
+
+local FAKE = vim.fn.fnamemodify("tests/fixtures/fake-claude.sh", ":p")
+
+local function wait(cond, msg)
+  assert(vim.wait(10000, cond, 10), msg or "timeout")
+end
+
+local function buf_lines(buf)
+  return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+end
+
+describe("review session (headless UI)", function()
+  local dir
+  local orig_cwd = vim.uv.cwd()
+
+  before_each(function()
+    config.setup({})
+    dir = h.repo()
+    h.write(dir, "a.lua", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n")
+    h.write(dir, "b.lua", "x\n")
+    h.git(dir, "add", ".")
+    h.git(dir, "commit", "-q", "-m", "init")
+    -- two separate hunks in a.lua, plus an untracked file
+    h.write(dir, "a.lua", "ONE\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\nFIFTEEN\n")
+    h.write(dir, "c.lua", "new\n")
+    vim.cmd("cd " .. vim.fn.fnameescape(dir))
+  end)
+
+  after_each(function()
+    session.close()
+    vim.cmd("cd " .. vim.fn.fnameescape(orig_cwd))
+  end)
+
+  it("opens three panes with the file list and first diff", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    assert.are.equal(4, #vim.api.nvim_tabpage_list_wins(S.layout.tab)) -- files, diff, chat, question box
+    local files = buf_lines(S.layout.bufs.files)
+    assert.are.equal("Changes (2)", files[1])
+    assert.are.equal("a.lua", files[3])
+    assert.are.equal("c.lua", files[4])
+    local diff = buf_lines(S.layout.bufs.diff)
+    assert.is_truthy(diff[1]:match("^a%.lua"))
+    assert.are.equal(2, #S.rendered.hunks)
+  end)
+
+  it("shows the status at the right edge of each file row", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    local ns = require("differ.ui.files").ns
+    local marks = vim.api.nvim_buf_get_extmarks(S.layout.bufs.files, ns, 0, -1, { details = true })
+    local status = {}
+    for _, m in ipairs(marks) do
+      local vt = m[4].virt_text
+      if vt then
+        status[m[2]] = { vt[1][1], m[4].virt_text_pos }
+      end
+    end
+    assert.are.same({ "M", "right_align" }, status[2])
+    assert.are.same({ "??", "right_align" }, status[3]) -- c.lua is untracked
+  end)
+
+  it("moves between hunks and files", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    local win = S.layout.wins.diff
+    vim.api.nvim_set_current_win(win)
+    session.step_hunk(1)
+    assert.are.equal(S.rendered.hunks[1], vim.api.nvim_win_get_cursor(win)[1])
+    session.step_hunk(1)
+    assert.are.equal(S.rendered.hunks[2], vim.api.nvim_win_get_cursor(win)[1])
+    session.step_file(1)
+    assert.are.equal(2, S.selected)
+    assert.is_truthy(buf_lines(S.layout.bufs.diff)[1]:match("^c%.lua"))
+    session.step_file(1) -- clamped at the last file
+    assert.are.equal(2, S.selected)
+  end)
+
+  it("accepts a count for hunk motions", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    vim.api.nvim_set_current_win(S.layout.wins.diff)
+    session.step_hunk(1, 5) -- more than available: lands on the last hunk
+    assert.are.equal(S.rendered.hunks[2], vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+    session.step_hunk(-1, 1)
+    assert.are.equal(S.rendered.hunks[1], vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+  end)
+
+  it("previews the diff when the cursor moves in the file list", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    local win = S.layout.wins.files
+    vim.api.nvim_set_current_win(win)
+    vim.api.nvim_win_set_cursor(win, { 4, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = S.layout.bufs.files })
+    assert.are.equal(2, S.selected)
+    assert.is_truthy(buf_lines(S.layout.bufs.diff)[1]:match("^c%.lua"))
+    assert.are.equal(win, vim.api.nvim_get_current_win()) -- focus stays in the list
+  end)
+
+  it("refreshes by itself when a file changes on disk", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    assert.are.equal(2, #S.files)
+    h.write(dir, "b.lua", "changed outside\n")
+    wait(function()
+      return #S.files == 3
+    end, "auto refresh did not happen")
+  end)
+
+  it("does not redraw when nothing changed", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    local before = S.rendered
+    session.refresh()
+    vim.wait(800, function()
+      return false
+    end)
+    assert.are.equal(before, S.rendered)
+  end)
+
+  it("refresh keeps the selected file and picks up new changes", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    session.select(2) -- c.lua
+    h.write(dir, "b.lua", "changed\n") -- appears before c.lua alphabetically
+    session.refresh()
+    wait(function()
+      return #S.files == 3
+    end)
+    assert.are.equal("c.lua", S.files[S.selected].path)
+    assert.are.equal("Changes (3)", buf_lines(S.layout.bufs.files)[1])
+  end)
+
+  it("toggles the file list pane and shows the selection again", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    session.select(2)
+    session.toggle_files()
+    assert.is_nil(S.layout.wins.files)
+    assert.are.equal(3, #vim.api.nvim_tabpage_list_wins(S.layout.tab))
+    session.toggle_files()
+    assert.is_truthy(S.layout.wins.files)
+    assert.are.equal(4, #vim.api.nvim_tabpage_list_wins(S.layout.tab))
+    assert.are.equal("Changes (2)", vim.api.nvim_buf_get_lines(S.layout.bufs.files, 0, 1, false)[1])
+    assert.are.equal(4, vim.api.nvim_win_get_cursor(S.layout.wins.files)[1]) -- second file
+    -- the file list is the leftmost pane again
+    assert.is_true(vim.api.nvim_win_get_position(S.layout.wins.files)[2] < vim.api.nvim_win_get_position(S.layout.wins.diff)[2])
+    session.toggle_files()
+    session.step_file(1) -- still works while the list is hidden
+    session.close()
+    assert.is_nil(session.get())
+  end)
+
+  it("toggles the chat pane and closes cleanly", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    session.toggle_chat()
+    assert.are.equal(2, #vim.api.nvim_tabpage_list_wins(S.layout.tab)) -- chat and its question box are hidden together
+    session.toggle_chat()
+    assert.are.equal(4, #vim.api.nvim_tabpage_list_wins(S.layout.tab))
+    session.close()
+    assert.is_nil(session.get())
+  end)
+
+  describe("asking the AI", function()
+    local function open_with(ai)
+      config.setup({ ai = ai })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      return session.get()
+    end
+    local function open_mock()
+      return open_with({ provider = "mock" })
+    end
+    local function capture_notify(fn)
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      local ok, err = pcall(fn)
+      vim.notify = orig
+      assert(ok, err)
+      return msgs
+    end
+    local function idle(S, entries)
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == entries
+      end)
+    end
+
+    it("`a` chooses the target and moves into the question box", function()
+      local S = open_mock()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.ask("hunk")
+      assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+      assert.are.equal("a.lua:1", S.pending.label)
+      local bar = vim.wo[S.layout.wins.input].winbar
+      assert.is_truthy(bar:find("about a.lua:1", 1, true))
+      assert.is_truthy(bar:find("<CR> send", 1, true))
+      assert.are.equal(0, #S.conv.entries) -- nothing is sent until the question is submitted
+    end)
+
+    it("answers a question about the current hunk in the chat pane", function()
+      local S = open_mock()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.ask("hunk")
+      vim.api.nvim_buf_set_lines(S.layout.bufs.input, 0, -1, false, { "why this change?" })
+      session.submit_input()
+      idle(S, 2)
+      local chat = table.concat(buf_lines(S.layout.bufs.chat), "\n")
+      assert.is_truthy(chat:find("💻  a.lua:1", 1, true))
+      assert.is_truthy(chat:find("Mock answer to: why this change?", 1, true))
+      assert.is_truthy(chat:find("↪ a.lua:1  mock reference", 1, true))
+      assert.are.same({ "" }, buf_lines(S.layout.bufs.input)) -- the box is cleared
+      assert.is_nil(S.pending)
+      local sent = S.conv.adapter.requests[1].prompt
+      assert.is_truthy(sent:find("<untrusted-diff>", 1, true))
+      assert.is_truthy(sent:find("L1 + ONE", 1, true))
+    end)
+
+    it("multi-line questions keep their line breaks", function()
+      local S = open_mock()
+      session.ask("file")
+      vim.api.nvim_buf_set_lines(S.layout.bufs.input, 0, -1, false, { "line one", "line two" })
+      session.submit_input()
+      idle(S, 2)
+      assert.are.equal("line one\nline two", S.conv.entries[1].text)
+    end)
+
+    it("sends follow-ups without new context, and a new target gets its own context", function()
+      local S = open_mock()
+      session.ask("file")
+      assert.is_true(session.submit("first"))
+      idle(S, 2)
+      session.ask_followup()
+      assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+      assert.is_truthy(vim.wo[S.layout.wins.input].winbar:find("follow-up", 1, true))
+      assert.is_true(session.submit("and then?"))
+      idle(S, 4)
+      assert.are.equal("Follow-up question: and then?", S.conv.adapter.requests[2].prompt)
+      session.ask("file") -- same session, but a new piece of the diff
+      assert.is_true(session.submit("what about this file?"))
+      idle(S, 6)
+      assert.is_truthy(S.conv.adapter.requests[3].prompt:find("<untrusted-diff>", 1, true))
+    end)
+
+    it("explains how to start when there is no target yet, and ignores empty input", function()
+      local S = open_mock()
+      local msgs = capture_notify(function()
+        assert.is_false(session.submit("hello"))
+      end)
+      assert.is_truthy(msgs[1]:find("Choose what to ask about first", 1, true))
+      assert.is_false(session.submit("   "))
+      assert.are.equal(0, #S.conv.entries)
+    end)
+
+    it("refuses a second question while the AI is answering", function()
+      local S = open_with({ provider = "mock" })
+      S.conv.adapter.opts.delay_ms = 50
+      session.ask("file")
+      assert.is_true(session.submit("first"))
+      local msgs = capture_notify(function()
+        assert.is_false(session.submit("second"))
+      end)
+      assert.is_truthy(msgs[1]:find("still answering", 1, true))
+      session.cancel()
+    end)
+
+    it("shows the chat pane and question box again when asking while they are hidden", function()
+      local S = open_mock()
+      session.toggle_chat()
+      assert.is_nil(S.layout.wins.chat)
+      session.ask("file")
+      assert.is_truthy(S.layout.wins.chat)
+      assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+    end)
+
+    it("jumps between turns in the chat pane", function()
+      local S = open_mock()
+      session.ask("file")
+      session.submit("one")
+      idle(S, 2)
+      session.ask("file")
+      session.submit("two")
+      idle(S, 4)
+      local turns = vim.b[S.layout.bufs.chat].differ_turns
+      assert.are.equal(2, #turns)
+      vim.api.nvim_set_current_win(S.layout.wins.chat)
+      vim.api.nvim_win_set_cursor(S.layout.wins.chat, { 1, 0 })
+      session.step_turn(1)
+      assert.are.equal(turns[2], vim.api.nvim_win_get_cursor(S.layout.wins.chat)[1])
+      session.step_turn(-1)
+      assert.are.equal(turns[1], vim.api.nvim_win_get_cursor(S.layout.wins.chat)[1])
+    end)
+
+    it("has no terminal UI for the mock provider", function()
+      local S = open_mock()
+      local msgs = capture_notify(session.terminal)
+      assert.is_truthy(msgs[1]:find("no terminal UI", 1, true))
+      assert.is_nil(S.term)
+    end)
+
+    it("refuses to open the terminal view while the AI is answering", function()
+      vim.env.FAKE_SCENARIO = "slow"
+      local S = open_with({ provider = "claude", claude = { cmd = FAKE } })
+      session.ask("file")
+      assert.is_true(session.submit("q"))
+      assert.is_true(S.conv.busy)
+      local msgs = capture_notify(session.terminal)
+      vim.env.FAKE_SCENARIO = nil
+      assert.is_truthy(msgs[1]:find("still answering", 1, true))
+      assert.is_nil(S.term)
+      session.cancel()
+    end)
+
+    it("hands the chat pane back when the terminal cannot start", function()
+      local S = open_with({ provider = "claude", claude = { cmd = FAKE } })
+      local orig_job = vim.fn.jobstart
+      rawset(vim.fn, "jobstart", function()
+        error("E903: Process failed to start")
+      end)
+      local msgs = capture_notify(session.terminal)
+      rawset(vim.fn, "jobstart", orig_job)
+      assert.is_truthy(msgs[#msgs]:find("Could not start", 1, true))
+      assert.is_nil(S.term)
+      assert.are.equal(S.layout.bufs.chat, vim.api.nvim_win_get_buf(S.layout.wins.chat))
+      assert.is_truthy(S.layout.wins.input) -- the question box is back
+    end)
+
+    it("continues the session in the terminal view and hands the chat pane back", function()
+      -- needs a pseudo-terminal; some sandboxes forbid creating one
+      local pty_ok = pcall(function()
+        vim.fn.jobstop(vim.fn.jobstart({ "true" }, { term = true }))
+      end)
+      if not pty_ok then
+        return pending("no pseudo-terminal available in this environment")
+      end
+      local argfile = vim.fn.tempname()
+      vim.env.FAKE_ARGS_FILE = argfile
+      local S = open_with({ provider = "claude", claude = { cmd = FAKE } })
+      session.ask("file")
+      session.submit("first")
+      idle(S, 2)
+      local width = vim.api.nvim_win_get_width(S.layout.wins.chat)
+      session.terminal()
+      assert.is_truthy(S.term)
+      assert.is_nil(S.layout.wins.input) -- the TUI has its own input
+      wait(function()
+        return S.term == nil
+      end)
+      vim.env.FAKE_ARGS_FILE = nil
+      assert.are.equal(S.layout.bufs.chat, vim.api.nvim_win_get_buf(S.layout.wins.chat))
+      assert.are.equal(width, vim.api.nvim_win_get_width(S.layout.wins.chat))
+      assert.is_truthy(S.layout.wins.input)
+      local calls = vim.split(table.concat(vim.fn.readfile(argfile), "\n"), "---\n", { plain = true, trimempty = true })
+      local last = calls[#calls]
+      assert.is_truthy(last:find("--resume\nfake-session", 1, true))
+      assert.is_truthy(last:find("--tools\nRead,Grep,Glob", 1, true))
+      assert.is_nil(last:find("--output-format", 1, true))
+    end)
+
+    it("refuses to ask outside a hunk", function()
+      local S = open_mock()
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { 1, 0 })
+      local msgs = capture_notify(function()
+        session.ask("hunk")
+      end)
+      assert.is_truthy(msgs[1]:find("cursor inside a hunk", 1, true))
+      assert.is_nil(S.pending)
+    end)
+  end)
+
+  describe("showing code in the centre pane", function()
+    local function open_ui()
+      config.setup({ ai = { provider = "mock" } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      return session.get()
+    end
+    local function capture_notify(fn)
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      local ok, err = pcall(fn)
+      vim.notify = orig
+      assert(ok, err)
+      return msgs
+    end
+    local function centre(S)
+      return vim.api.nvim_win_get_buf(S.layout.wins.diff)
+    end
+    local function shows_diff(S)
+      return centre(S) == S.layout.bufs.diff
+    end
+
+    it("shows a referenced file at the line, then returns to the diff", function()
+      local S = open_ui()
+      local before = vim.wo[S.layout.wins.diff].number
+      session.show_source({ file = "a.lua", line = 5 })
+      assert.is_false(shows_diff(S))
+      assert.is_truthy(vim.api.nvim_buf_get_name(centre(S)):match("a%.lua$"))
+      assert.are.equal(5, vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+      assert.is_true(vim.wo[S.layout.wins.diff].number)
+      assert.is_truthy(vim.wo[S.layout.wins.diff].winbar:find("back to the diff", 1, true))
+      assert.are.equal(1, vim.fn.maparg("<BS>", "n", false, true).buffer) -- temporary key on the file buffer
+      assert.are.equal(S.layout.wins.diff, vim.api.nvim_get_current_win())
+      local shown = centre(S)
+
+      session.back()
+      assert.is_true(shows_diff(S))
+      assert.are.equal(before, vim.wo[S.layout.wins.diff].number)
+      assert.is_nil(vim.wo[S.layout.wins.diff].winbar:find("back to the diff", 1, true))
+      assert.is_truthy(vim.wo[S.layout.wins.diff].winbar:find("Files", 1, true)) -- the pane toggles stay
+      vim.api.nvim_buf_call(shown, function()
+        assert.are.equal(0, vim.fn.maparg("<BS>", "n", false, true).buffer or 0) -- key mapping removed again
+      end)
+    end)
+
+    it("q and the hunk/file keys also leave the shown source", function()
+      local S = open_ui()
+      session.show_source({ file = "a.lua", line = 7 })
+      vim.fn.feedkeys("q", "xt")
+      assert.is_true(shows_diff(S))
+      session.show_source({ file = "a.lua", line = 7 })
+      vim.fn.feedkeys("]c", "xt")
+      assert.is_true(shows_diff(S))
+      session.show_source({ file = "a.lua", line = 7 })
+      vim.fn.feedkeys("]f", "xt")
+      assert.is_true(shows_diff(S))
+      vim.api.nvim_buf_call(vim.fn.bufnr("a.lua"), function()
+        assert.are.equal(0, vim.fn.maparg("q", "n", false, true).buffer or 0)
+      end)
+    end)
+
+    it("clamps a line number beyond the end of the file", function()
+      local S = open_ui()
+      session.show_source({ file = "a.lua", line = 9999 })
+      assert.are.equal(15, vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+    end)
+
+    it("refuses files outside the repository, including through a symlink", function()
+      local S = open_ui()
+      vim.uv.fs_symlink("/etc/hosts", dir .. "/link.txt")
+      for _, file in ipairs({ "../../../etc/hosts", "/etc/hosts", "link.txt" }) do
+        local msgs = capture_notify(function()
+          session.show_source({ file = file, line = 1 })
+        end)
+        assert.is_truthy(msgs[1]:find("Refused", 1, true), file)
+        assert.is_true(shows_diff(S), file)
+      end
+    end)
+
+    it("reports files that do not exist", function()
+      local S = open_ui()
+      local msgs = capture_notify(function()
+        session.show_source({ file = "ghost.lua", line = 1 })
+      end)
+      assert.is_truthy(msgs[1]:find("File not found", 1, true))
+      assert.is_true(shows_diff(S))
+    end)
+
+    it("finds a file given only by its name, and asks when the name is ambiguous", function()
+      local S = open_ui()
+      h.write(dir, "sub/only.lua", "o\n")
+      session.show_source({ file = "only.lua", line = 1 })
+      assert.is_truthy(vim.api.nvim_buf_get_name(centre(S)):match("sub/only%.lua$"))
+      session.back()
+
+      h.write(dir, "p/twin.lua", "t1\n")
+      h.write(dir, "q/twin.lua", "t2\n")
+      local offered
+      local orig = vim.ui.select
+      vim.ui.select = function(items, _, cb)
+        offered = items
+        cb(items[2])
+      end
+      session.show_source({ file = "twin.lua", line = 1 })
+      vim.ui.select = orig
+      assert.are.same({ "p/twin.lua", "q/twin.lua" }, offered)
+      assert.is_truthy(vim.api.nvim_buf_get_name(centre(S)):match("q/twin%.lua$"))
+    end)
+
+    it("shows the previous version, read-only, for the old side", function()
+      local S = open_ui()
+      session.show_source({ file = "a.lua", line = 2, side = "old" })
+      local buf = centre(S)
+      assert.is_truthy(vim.api.nvim_buf_get_name(buf):find("differ://old/a.lua", 1, true))
+      assert.is_false(vim.bo[buf].modifiable)
+      assert.are.equal("1", vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]) -- before the change ("ONE")
+      assert.are.equal(2, vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+      assert.is_truthy(vim.wo[S.layout.wins.diff].winbar:find("previous version", 1, true))
+      session.back()
+      assert.is_false(vim.api.nvim_buf_is_valid(buf)) -- the temporary buffer is gone
+    end)
+
+    it("Enter on a deleted diff line shows the old version at that line", function()
+      local S = open_ui()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      local lnum
+      for l, e in pairs(S.rendered.map) do
+        if e.kind == "line" and e.line.type == "del" and e.line.old == 15 then
+          lnum = l
+        end
+      end
+      assert.is_truthy(lnum)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { lnum, 0 })
+      session.open_source()
+      assert.are.equal("15", vim.api.nvim_buf_get_lines(centre(S), 14, 15, false)[1])
+      assert.are.equal(15, vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+    end)
+
+    it("warns when the files changed after the answer, but still shows the code", function()
+      local S = open_ui()
+      local msgs = capture_notify(function()
+        session.show_source({ file = "a.lua", line = 7 }, "an-older-signature")
+      end)
+      assert.is_truthy(msgs[1]:find("changed since this answer", 1, true))
+      assert.is_false(shows_diff(S))
+      session.back()
+      local quiet = capture_notify(function()
+        session.show_source({ file = "a.lua", line = 7 }, S.sig)
+      end)
+      assert.are.same({}, quiet)
+    end)
+
+    it("selecting another file or moving to a hunk returns to the diff", function()
+      local S = open_ui()
+      session.show_source({ file = "a.lua", line = 7 })
+      session.select(2)
+      assert.is_true(shows_diff(S))
+      session.show_source({ file = "a.lua", line = 7 })
+      session.step_hunk(1)
+      assert.is_true(shows_diff(S))
+    end)
+
+    it("closing the UI while a source is shown leaves no mapping behind", function()
+      local S = open_ui()
+      session.show_source({ file = "a.lua", line = 7 })
+      local buf = centre(S)
+      session.close()
+      vim.api.nvim_buf_call(buf, function()
+        assert.are.equal(0, vim.fn.maparg("<BS>", "n", false, true).buffer or 0)
+      end)
+    end)
+
+    it("shows the referenced code under the reference in the chat, and opens it with Enter", function()
+      local S = open_ui()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.ask("hunk")
+      assert.is_true(session.submit("what is this?"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 2
+      end)
+      local entry = S.conv.entries[2]
+      assert.are.equal(S.sig, entry.sig)
+      assert.is_truthy(entry.snips[1])
+      local text = buf_lines(S.layout.bufs.chat)
+      local ref_row
+      for i, l in ipairs(text) do
+        if l:find("↪ a.lua:1", 1, true) then
+          ref_row = i
+        end
+      end
+      assert.is_truthy(ref_row)
+      assert.are.equal("    1 │ ONE", text[ref_row + 1]) -- the code itself is in the chat
+      assert.are.equal("    2 │ 2", text[ref_row + 2])
+
+      vim.api.nvim_set_current_win(S.layout.wins.chat)
+      vim.api.nvim_win_set_cursor(S.layout.wins.chat, { ref_row + 2, 0 }) -- any line of the snippet works
+      session.open_ref()
+      -- line 1 is part of the diff: the diff itself moves there (no separate source view)
+      assert.is_true(shows_diff(S))
+      assert.are.equal(diff_ui.row_for(S.rendered, 1), vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+      assert.are.equal(S.layout.wins.diff, vim.api.nvim_get_current_win())
+    end)
+
+    it("says so when Enter is pressed where there is no code location", function()
+      local S = open_ui()
+      vim.api.nvim_set_current_win(S.layout.wins.chat)
+      local msgs = capture_notify(session.open_ref)
+      assert.is_truthy(msgs[1]:find("No code location", 1, true))
+      assert.is_true(shows_diff(S))
+    end)
+  end)
+
+  describe("mouse and toggle keys", function()
+    local function open_ui()
+      config.setup({ ai = { provider = "mock" } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      return session.get()
+    end
+    local function click_at(win, line, col)
+      vim.fn.getmousepos = function()
+        return { winid = win, line = line, column = (col or 0) + 1 }
+      end
+    end
+    after_each(function()
+      vim.fn.getmousepos = nil
+      rawset(vim.fn, "getmousepos", nil)
+    end)
+
+    it("has default keys that toggle the side panes from every pane", function()
+      local S = open_ui()
+      for _, buf in ipairs({ S.layout.bufs.files, S.layout.bufs.diff, S.layout.bufs.chat }) do
+        vim.api.nvim_buf_call(buf, function()
+          assert.is_truthy(vim.fn.maparg("<leader>dl", "n", false, true).callback)
+          assert.is_truthy(vim.fn.maparg("<leader>dc", "n", false, true).callback)
+        end)
+      end
+    end)
+
+    it("shows clickable pane toggles in the diff's top bar and keeps them up to date", function()
+      local S = open_ui()
+      local bar = vim.wo[S.layout.wins.diff].winbar
+      assert.is_truthy(bar:find("differ_click_files", 1, true))
+      assert.is_truthy(bar:find("differ_click_chat", 1, true))
+      assert.is_truthy(bar:find("DifferKey#%s*◧ Files"))
+      _G.differ_click_files()
+      wait(function()
+        return S.layout.wins.files == nil
+      end)
+      assert.is_truthy(vim.wo[S.layout.wins.diff].winbar:find("DifferMeta#%s*◧ Files"))
+      _G.differ_click_chat()
+      wait(function()
+        return S.layout.wins.chat == nil
+      end)
+      assert.is_truthy(vim.wo[S.layout.wins.diff].winbar:find("DifferMeta#%s*Chat"))
+      _G.differ_click_files()
+      wait(function()
+        return S.layout.wins.files ~= nil
+      end)
+    end)
+
+    it("selects a file on click and moves into the diff on double click", function()
+      local S = open_ui()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      click_at(S.layout.wins.files, 4)
+      session.click_files(false)
+      assert.are.equal(2, S.selected)
+      assert.are.equal(S.layout.wins.files, vim.api.nvim_get_current_win())
+      click_at(S.layout.wins.files, 3)
+      session.click_files(true)
+      assert.are.equal(1, S.selected)
+      assert.are.equal(S.layout.wins.diff, vim.api.nvim_get_current_win())
+      click_at(S.layout.wins.files, 1) -- the title line
+      session.click_files(false)
+      assert.are.equal(1, S.selected)
+    end)
+
+    it("opens the code of a reference when it is clicked in the chat", function()
+      local S = open_ui()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.ask("hunk")
+      assert.is_true(session.submit("what is this?"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 2
+      end)
+      local text = vim.api.nvim_buf_get_lines(S.layout.bufs.chat, 0, -1, false)
+      local row
+      for i, l in ipairs(text) do
+        if l:find("↪ a.lua:1", 1, true) then
+          row = i
+        end
+      end
+      assert.is_truthy(row)
+      click_at(S.layout.wins.chat, row, 5)
+      session.click_chat()
+      assert.are.equal(S.layout.bufs.diff, vim.api.nvim_win_get_buf(S.layout.wins.diff))
+      assert.are.equal(diff_ui.row_for(S.rendered, 1), vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+      -- a click that is not on a location opens nothing
+      click_at(S.layout.wins.chat, 1, 0)
+      pcall(session.click_chat)
+      assert.are.equal(S.layout.bufs.diff, vim.api.nvim_win_get_buf(S.layout.wins.diff))
+    end)
+
+    it("keeps the diff's mouse behaviour: no mouse maps there", function()
+      local S = open_ui()
+      vim.api.nvim_buf_call(S.layout.bufs.diff, function()
+        assert.are.equal("", vim.fn.maparg("<LeftMouse>", "n"))
+        assert.are.equal("", vim.fn.maparg("<2-LeftMouse>", "n"))
+        assert.are.equal("", vim.fn.maparg("<LeftDrag>", "n"))
+      end)
+    end)
+
+    it("does not treat the end of a drag selection in the chat as a click", function()
+      local S = open_ui()
+      vim.api.nvim_set_current_win(S.layout.wins.chat)
+      session.ask("file")
+      assert.is_true(session.submit("q"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 2
+      end)
+      local text = vim.api.nvim_buf_get_lines(S.layout.bufs.chat, 0, -1, false)
+      local row
+      for i, l in ipairs(text) do
+        if l:find("↪", 1, true) then
+          row = i
+        end
+      end
+      assert.is_truthy(row)
+      vim.api.nvim_set_current_win(S.layout.wins.chat)
+      vim.api.nvim_win_set_cursor(S.layout.wins.chat, { 1, 0 })
+      vim.cmd("normal! v")
+      click_at(S.layout.wins.chat, row, 5)
+      session.click_chat()
+      assert.are.equal(S.layout.bufs.diff, vim.api.nvim_win_get_buf(S.layout.wins.diff))
+      vim.cmd("normal! \27")
+    end)
+
+    it("the release that ends a double click in the file list does not pull the focus back", function()
+      local S = open_ui()
+      click_at(S.layout.wins.files, 4)
+      session.click_files(true)
+      assert.are.equal(S.layout.wins.diff, vim.api.nvim_get_current_win())
+      session.click_files(false) -- the LeftRelease of the double click
+      assert.are.equal(S.layout.wins.diff, vim.api.nvim_get_current_win())
+      session.click_files(false) -- the next real click works again
+      assert.are.equal(S.layout.wins.files, vim.api.nvim_get_current_win())
+    end)
+
+    it("ignores clicks that land in another window", function()
+      local S = open_ui()
+      click_at(S.layout.wins.diff, 2)
+      session.click_files(false)
+      session.click_chat()
+      assert.are.equal(1, S.selected)
+    end)
+  end)
+
+  describe("following references in the diff", function()
+    local function open_mock(opts)
+      config.setup(vim.tbl_deep_extend("force", { ai = { provider = "mock" } }, opts or {}))
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      return session.get()
+    end
+
+    it("moves the diff to a referenced line that is part of the diff", function()
+      local S = open_mock()
+      vim.api.nvim_set_current_win(S.layout.wins.files)
+      session.show_source({ file = "a.lua", line = 15 }, nil, { focus = false })
+      assert.are.equal(diff_ui.row_for(S.rendered, 15), vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+      assert.are.equal(S.layout.bufs.diff, vim.api.nvim_win_get_buf(S.layout.wins.diff))
+      assert.are.equal(S.layout.wins.files, vim.api.nvim_get_current_win()) -- focus stays
+      session.show_source({ file = "a.lua", line = 15 }) -- a click moves the focus
+      assert.are.equal(S.layout.wins.diff, vim.api.nvim_get_current_win())
+    end)
+
+    it("switches to the file of the reference, and finds removed lines by their old number", function()
+      local S = open_mock()
+      session.show_source({ file = "c.lua", line = 1 }, nil, { focus = false })
+      assert.are.equal(2, S.selected)
+      assert.are.equal(diff_ui.row_for(S.rendered, 1), vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+      assert.are.equal(4, vim.api.nvim_win_get_cursor(S.layout.wins.files)[1])
+      session.show_source({ file = "a.lua", line = 15, side = "old" }, nil, { focus = false })
+      assert.are.equal(1, S.selected)
+      local row = diff_ui.row_for(S.rendered, 15, "old")
+      assert.is_truthy(row)
+      assert.are.equal(row, vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+      assert.are.equal("del", S.rendered.map[row].line.type)
+    end)
+
+    it("shows the file itself when the line is not part of the diff", function()
+      local S = open_mock()
+      session.show_source({ file = "a.lua", line = 8 }, nil, { focus = false })
+      assert.is_truthy(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(S.layout.wins.diff)):match("a%.lua$"))
+      assert.are.equal(8, vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+    end)
+
+    it("follows the first reference of an answer without taking the focus", function()
+      local S = open_mock()
+      S.conv.adapter.opts.response = function()
+        return { message = "It is written here.", references = { { file = "c.lua", line = 1 }, { file = "a.lua", line = 15 } } }
+      end
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.ask("hunk")
+      assert.is_true(session.submit("go to where it is written"))
+      wait(function()
+        return S.selected == 2
+      end, "the diff did not follow the answer")
+      assert.are.equal(diff_ui.row_for(S.rendered, 1), vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+      assert.are_not.equal(S.layout.wins.diff, vim.api.nvim_get_current_win())
+    end)
+
+    it("does not follow when review.follow_references is off", function()
+      local S = open_mock({ review = { follow_references = false } })
+      S.conv.adapter.opts.response = function()
+        return { message = "Here.", references = { { file = "c.lua", line = 1 } } }
+      end
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.ask("hunk")
+      assert.is_true(session.submit("where?"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 2
+      end)
+      vim.wait(100)
+      assert.are.equal(1, S.selected)
+    end)
+
+    it("ignores a bad reference quietly when following", function()
+      local S = open_mock()
+      S.conv.adapter.opts.response = function()
+        return { message = "Here.", references = { { file = "../../etc/passwd", line = 1 } } }
+      end
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.ask("hunk")
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      assert.is_true(session.submit("where?"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 2
+      end)
+      vim.wait(100)
+      vim.notify = orig
+      assert.are.same({}, msgs)
+      assert.are.equal(S.layout.bufs.diff, vim.api.nvim_win_get_buf(S.layout.wins.diff))
+    end)
+  end)
+
+  describe("inline notes (explain)", function()
+    local function open_mock()
+      config.setup({ ai = { provider = "mock" } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      return session.get()
+    end
+    local function notes(S)
+      return vim.api.nvim_buf_get_extmarks(S.layout.bufs.diff, require("differ.review.explain").ns, 0, -1, { details = true })
+    end
+    local function note_text(mark)
+      local out = {}
+      for _, vl in ipairs(mark[4].virt_lines) do
+        for _, chunk in ipairs(vl) do
+          out[#out + 1] = chunk[1]
+        end
+      end
+      return table.concat(out, "\n")
+    end
+    local function done(S)
+      wait(function()
+        return next(S.explain.handles) == nil
+      end, "explain request did not finish")
+    end
+
+    it("shows an explanation under a modified hunk, using its own session", function()
+      local S = open_mock()
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain()
+      assert.is_truthy(note_text(notes(S)[1]):find("thinking", 1, true))
+      done(S)
+      local marks = notes(S)
+      assert.are.equal(1, #marks)
+      assert.is_truthy(note_text(marks[1]):find("Mock answer", 1, true))
+      assert.are.equal(S.rendered.hunks[1] - 1, marks[1][2]) -- under the header of hunk 1
+      assert.are.equal(0, #S.conv.entries) -- the chat conversation is untouched
+      assert.are_not.equal(S.conv.adapter, S.explain.adapter)
+      local request = S.explain.adapter.requests[1]
+      assert.is_truthy(request.prompt:find("なぜこの実装にした", 1, true))
+      assert.is_truthy(request.prompt:find("inference", 1, true))
+      assert.is_truthy(request.prompt:find("@@ -1,4 +1,4 @@", 1, true))
+      assert.is_nil(request.prompt:find("FIFTEEN", 1, true)) -- only this hunk is sent
+    end)
+
+    it("K opens a question box with the default question; gK asks it right away", function()
+      local S = open_mock()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      local shown, orig = nil, vim.ui.input
+      vim.ui.input = function(opts, cb)
+        shown = opts
+        cb("この関数は必要？")
+      end
+      vim.fn.feedkeys("K", "x")
+      vim.ui.input = orig
+      assert.are.equal(require("differ.review.explain").DEFAULT_QUESTION, shown.default)
+      done(S)
+      assert.is_truthy(S.explain.adapter.requests[1].prompt:find("この関数は必要？", 1, true))
+
+      session.explain_clear()
+      vim.ui.input = function()
+        error("no box expected")
+      end
+      vim.fn.feedkeys("gK", "x")
+      vim.ui.input = orig
+      done(S)
+      assert.is_truthy(S.explain.adapter.requests[2].prompt:find("なぜこの実装にした", 1, true))
+    end)
+
+    it("K asks nothing outside a hunk and cancelling the box sends nothing", function()
+      local S = open_mock()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      local orig, asked = vim.ui.input, false
+      vim.ui.input = function(_, cb)
+        asked = true
+        cb(nil)
+      end
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { 1, 0 })
+      local notify, msgs = vim.notify, {}
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      session.explain_ask()
+      vim.notify = notify
+      assert.is_false(asked)
+      assert.is_truthy(msgs[1]:find("inside a hunk", 1, true))
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain_ask() -- the box is cancelled
+      vim.ui.input = orig
+      assert.is_true(asked)
+      assert.are.same({}, S.explain.notes)
+      assert.is_nil(S.explain.adapter)
+    end)
+
+    it("explains just the selected lines, with the note under the last of them", function()
+      local S = open_mock()
+      local header = S.rendered.hunks[1]
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { header + 1, 0 })
+      vim.fn.feedkeys("VjgK", "x") -- two lines, the default question without a box
+      done(S)
+      local note
+      for _, n in pairs(S.explain.notes) do
+        note = n
+      end
+      assert.are.same({ 1, 2 }, { note.first, note.last })
+      assert.are.equal(1, #notes(S))
+      assert.are.equal(header + 2 - 1, notes(S)[1][2]) -- under the second selected row
+      assert.is_truthy(note_text(notes(S)[1]):find("Why these lines", 1, true))
+      local prompt = S.explain.adapter.requests[1].prompt
+      assert.is_truthy(prompt:find("selected diff lines", 1, true))
+      assert.is_truthy(prompt:find("O1 - 1", 1, true))
+      assert.is_truthy(prompt:find("L1 + ONE", 1, true))
+      assert.is_nil(prompt:find("FIFTEEN", 1, true))
+    end)
+
+    it("K on a selection opens the question box with the default question", function()
+      local S = open_mock()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      local shown, orig = nil, vim.ui.input
+      vim.ui.input = function(opts, cb)
+        shown = opts
+        cb("この2行は必要？")
+      end
+      vim.fn.feedkeys("VjK", "x")
+      vim.ui.input = orig
+      assert.are.equal(require("differ.review.explain").DEFAULT_QUESTION, shown.default)
+      done(S)
+      assert.is_truthy(S.explain.adapter.requests[1].prompt:find("この2行は必要？", 1, true))
+    end)
+
+    it("a selection without diff lines asks nothing, and :DifferExplain takes a range", function()
+      local S = open_mock()
+      local msgs, orig_notify = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      session.explain(nil, { 1, 1 }) -- the file title
+      session.explain_ask({ 1, 1 })
+      vim.notify = orig_notify
+      assert.is_truthy(msgs[1]:find("no diff lines", 1, true))
+      assert.is_truthy(msgs[2]:find("no diff lines", 1, true))
+      assert.are.same({}, S.explain.notes)
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      require("differ.commands").register()
+      vim.cmd(S.rendered.hunks[1] + 1 .. "," .. S.rendered.hunks[1] + 2 .. "DifferExplain why these?")
+      done(S)
+      assert.is_truthy(S.explain.adapter.requests[1].prompt:find("why these?", 1, true))
+    end)
+
+    it("keeps a hunk note and a selection note apart, and drops both when the hunk changes", function()
+      local S = open_mock()
+      local header = S.rendered.hunks[1]
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { header + 1, 0 })
+      session.explain()
+      session.explain(nil, { header + 1, header + 2 })
+      done(S)
+      assert.are.equal(2, #notes(S))
+      h.write(dir, "a.lua", "OTHER\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\nFIFTEEN\n")
+      session.refresh()
+      wait(function()
+        return next(S.explain.notes) == nil
+      end, "the stale notes were not removed")
+      assert.are.equal(0, #notes(S))
+    end)
+
+    it("a on a hunk with a note starts the chat from that note", function()
+      local S = open_mock()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain("なぜ大文字？")
+      done(S)
+      local note_answer = S.explain.notes[next(S.explain.notes)].text
+
+      session.ask("hunk")
+      assert.is_truthy(S.pending.note)
+      assert.is_truthy(vim.wo[S.layout.wins.input].winbar:find("with the note", 1, true))
+      assert.is_true(session.submit("それはテストに影響する？"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 4
+      end)
+      local e = S.conv.entries
+      assert.are.same({ "user", "ai", "user", "ai" }, { e[1].role, e[2].role, e[3].role, e[4].role })
+      assert.are.equal("なぜ大文字？", e[1].text)
+      assert.is_truthy(e[1].label:find("· note", 1, true))
+      assert.are.equal(note_answer, e[2].text)
+      assert.is_true(e[2].done)
+      assert.are.equal("それはテストに影響する？", e[3].text)
+      local prompt = S.conv.adapter.requests[1].prompt
+      assert.is_truthy(prompt:find("Earlier exchange about this code", 1, true))
+      assert.is_truthy(prompt:find("Q: なぜ大文字？", 1, true))
+      assert.is_truthy(prompt:find("A: " .. note_answer:sub(1, 20), 1, true))
+      assert.is_truthy(prompt:find("Question: それはテストに影響する？", 1, true))
+      local text = table.concat(vim.api.nvim_buf_get_lines(S.layout.bufs.chat, 0, -1, false), "\n")
+      assert.is_truthy(text:find("なぜ大文字？", 1, true)) -- the note is visible in the chat
+      -- the second question needs no note again
+      session.ask_followup()
+      assert.is_true(session.submit("もう一つ"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 6
+      end)
+      assert.is_nil(S.conv.adapter.requests[2].prompt:find("Earlier exchange", 1, true))
+    end)
+
+    it("a on a selection uses the selection's own note, else the hunk's note, else none", function()
+      local S = open_mock()
+      local header = S.rendered.hunks[1]
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { header + 1, 0 })
+      session.explain("hunk question")
+      session.explain("selection question", { header + 1, header + 2 })
+      done(S)
+      session.ask("selection", { header + 1, header + 2 })
+      assert.are.equal("selection question", S.pending.note.question)
+      session.ask("selection", { header + 2, header + 3 }) -- another range: the hunk's note
+      assert.are.equal("hunk question", S.pending.note.question)
+      session.explain_clear()
+      session.ask("selection", { header + 2, header + 3 })
+      assert.is_nil(S.pending.note)
+      session.ask("file")
+      assert.is_nil(S.pending.note)
+    end)
+
+    it("does not carry a note that is still pending or failed", function()
+      local S = open_mock()
+      S.explain.adapter = require("differ.ai.adapters.mock").new({ fail = "boom", delay_ms = 20 })
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain()
+      session.ask("hunk")
+      assert.is_nil(S.pending.note) -- pending
+      done(S)
+      session.ask("hunk")
+      assert.is_nil(S.pending.note) -- failed
+    end)
+
+    it("takes a custom question", function()
+      local S = open_mock()
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain("何をテストすべき？")
+      done(S)
+      assert.is_truthy(S.explain.adapter.requests[1].prompt:find("何をテストすべき？", 1, true))
+      assert.is_nil(S.explain.adapter.requests[1].prompt:find("なぜこの実装にした", 1, true))
+    end)
+
+    it("explains an added file and a removed file", function()
+      local S = open_mock()
+      session.select(2) -- c.lua: only added lines
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain()
+      done(S)
+      assert.are.equal(1, #notes(S))
+      h.write(dir, "b.lua", "") -- b.lua loses its only line
+      session.refresh()
+      wait(function()
+        return #S.files == 3
+      end)
+      session.select(2)
+      assert.are.equal("b.lua", S.files[2].path)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain()
+      done(S)
+      assert.are.equal(1, #notes(S))
+      assert.is_truthy(S.explain.adapter.requests[2].prompt:find("O1 - x", 1, true))
+    end)
+
+    it("brings the note into view when the hunk header had scrolled away", function()
+      local lines = {}
+      for i = 1, 80 do
+        lines[i] = "line" .. i
+      end
+      h.write(dir, "long.lua", table.concat(lines, "\n") .. "\n")
+      h.git(dir, "add", "long.lua")
+      h.git(dir, "commit", "-q", "-m", "long")
+      for i = 1, 80 do
+        lines[i] = "LINE" .. i -- one very long hunk
+      end
+      h.write(dir, "long.lua", table.concat(lines, "\n") .. "\n")
+      local S = open_mock()
+      local idx
+      for i, f in ipairs(S.files) do
+        if f.path == "long.lua" then
+          idx = i
+        end
+      end
+      session.select(idx)
+      local win = S.layout.wins.diff
+      vim.api.nvim_set_current_win(win)
+      vim.api.nvim_win_set_cursor(win, { S.rendered.hunks[1] + 70, 0 })
+      vim.cmd("normal! zt")
+      assert.is_true(vim.api.nvim_win_call(win, function()
+        return vim.fn.line("w0") > S.rendered.hunks[1]
+      end))
+      session.explain()
+      done(S)
+      assert.is_true(vim.api.nvim_win_call(win, function()
+        return vim.fn.line("w0") <= S.rendered.hunks[1] and S.rendered.hunks[1] <= vim.fn.line("w$")
+      end))
+    end)
+
+    it("changes neither the files nor git's view of them", function()
+      local S = open_mock()
+      local before_diff = h.git(dir, "diff", "HEAD")
+      local before_status = h.git(dir, "status", "--porcelain")
+      local before_file = table.concat(vim.fn.readfile(dir .. "/a.lua"), "\n")
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain()
+      done(S)
+      session.explain_toggle()
+      session.explain_toggle()
+      assert.are.equal(before_diff, h.git(dir, "diff", "HEAD"))
+      assert.are.equal(before_status, h.git(dir, "status", "--porcelain"))
+      assert.are.equal(before_file, table.concat(vim.fn.readfile(dir .. "/a.lua"), "\n"))
+      assert.is_false(vim.bo[S.layout.bufs.diff].modifiable)
+    end)
+
+    it("toggles and clears the notes", function()
+      local S = open_mock()
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain()
+      done(S)
+      session.explain_toggle()
+      assert.are.equal(0, #notes(S))
+      session.explain_toggle()
+      assert.are.equal(1, #notes(S))
+      session.explain_clear()
+      assert.are.equal(0, #notes(S))
+      assert.are.same({}, S.explain.notes)
+    end)
+
+    it("keeps the note on the same hunk when lines above it change, and drops it when the hunk changes", function()
+      local S = open_mock()
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[2] + 1, 0 })
+      session.explain() -- the second hunk of a.lua
+      done(S)
+      -- 1) the first hunk changes: the note of the second hunk stays on the second hunk
+      h.write(dir, "a.lua", "UNO\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\nFIFTEEN\n")
+      session.refresh()
+      wait(function()
+        return table.concat(S.rendered.lines, "\n"):find("UNO", 1, true) ~= nil
+      end, "the reload did not show the new first hunk")
+      assert.are.equal(1, #notes(S))
+      assert.is_truthy(note_text(notes(S)[1]):find("Mock answer", 1, true))
+      -- the note sits under the header of the second hunk
+      assert.are.equal(S.rendered.hunks[2] - 1, notes(S)[1][2])
+      -- 2) the explained hunk itself changes: its note disappears, nothing lands on another line
+      h.write(dir, "a.lua", "UNO\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\nFIFTEEN!\n")
+      session.refresh()
+      wait(function()
+        return next(S.explain.notes) == nil
+      end, "the stale note was not removed")
+      assert.are.equal(0, #notes(S))
+    end)
+
+    it("drops the note of a hunk that disappears with a reload", function()
+      local S = open_mock()
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain()
+      done(S)
+      h.git(dir, "checkout", "--", "a.lua") -- the changes are undone
+      session.refresh()
+      wait(function()
+        return #S.files == 1
+      end)
+      assert.are.equal(0, #notes(S))
+      assert.are.same({}, S.explain.notes)
+    end)
+
+    it("ignores an answer that arrives after the hunk changed", function()
+      local S = open_mock()
+      S.explain.adapter = require("differ.ai.adapters.mock").new({ delay_ms = 80 })
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain()
+      h.write(dir, "a.lua", "OTHER\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\nFIFTEEN\n")
+      session.refresh()
+      wait(function()
+        return next(S.explain.notes) == nil
+      end)
+      vim.wait(300)
+      assert.are.equal(0, #notes(S))
+      assert.are.same({}, S.explain.notes)
+    end)
+
+    it("shows an error as a note and refuses a second request for the same hunk", function()
+      local S = open_mock()
+      S.explain.adapter = require("differ.ai.adapters.mock").new({ fail = "boom", delay_ms = 30 })
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain()
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      session.explain()
+      vim.notify = orig
+      assert.is_truthy(msgs[1]:find("Already asking", 1, true))
+      done(S)
+      assert.is_truthy(note_text(notes(S)[1]):find("boom", 1, true))
+    end)
+
+    it("refuses to explain outside a hunk and for excluded files", function()
+      local S = open_mock()
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { 1, 0 }) -- the file title
+      session.explain()
+      vim.notify = orig
+      assert.is_truthy(msgs[1]:find("inside a hunk", 1, true))
+      assert.are.equal(0, #notes(S))
+    end)
+
+    it("stops running requests when the UI closes", function()
+      local S = open_mock()
+      S.explain.adapter = require("differ.ai.adapters.mock").new({ delay_ms = 200 })
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.explain()
+      session.close()
+      assert.is_nil(session.get())
+      vim.wait(300)
+    end)
+  end)
+
+  describe("review comments and the change request", function()
+    local function open_mock(provider_opts)
+      config.setup(vim.tbl_deep_extend("force", { ai = { provider = "mock" } }, provider_opts or {}))
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      return session.get()
+    end
+    local restore = {}
+    local function stub(name, fn)
+      local mod = name == "input" and vim.ui or vim.ui
+      restore[#restore + 1] = { name, mod[name] }
+      mod[name] = fn
+    end
+    local function answer_inputs(list, seen)
+      local n = 0
+      stub("input", function(opts, cb)
+        n = n + 1
+        if seen then
+          seen[#seen + 1] = opts
+        end
+        cb(list[n])
+      end)
+    end
+    --- Pick an entry of vim.ui.select by a pattern on its text; the picks are consumed in order.
+    local function answer_selects(patterns, seen)
+      local n = 0
+      stub("select", function(items, opts, cb)
+        n = n + 1
+        if seen then
+          seen[#seen + 1] = { items = items, opts = opts }
+        end
+        local fmt = opts.format_item or tostring
+        for i, item in ipairs(items) do
+          if patterns[n] and fmt(item):find(patterns[n], 1, true) then
+            return cb(item, i)
+          end
+        end
+        cb(nil)
+      end)
+    end
+    after_each(function()
+      for i = #restore, 1, -1 do
+        vim.ui[restore[i][1]] = restore[i][2]
+      end
+      restore = {}
+    end)
+    local function marks(S)
+      return vim.api.nvim_buf_get_extmarks(S.layout.bufs.diff, require("differ.review.comments").ns, 0, -1, { details = true })
+    end
+    local function virt_text(S)
+      local out = {}
+      for _, m in ipairs(marks(S)) do
+        for _, vl in ipairs(m[4].virt_lines or {}) do
+          for _, chunk in ipairs(vl) do
+            out[#out + 1] = chunk[1]
+          end
+        end
+      end
+      return table.concat(out, "\n")
+    end
+    local function goto_row(S, row)
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { row, 0 })
+    end
+    local function capture_notify(fn)
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      local ok, err = pcall(fn)
+      vim.notify = orig
+      assert(ok, err)
+      return msgs
+    end
+
+    it("adds a comment on a diff line and shows it under the line", function()
+      local S = open_mock()
+      -- hunk 1: header, "1 ONE" (-), "+ ONE", then context
+      local row = S.rendered.hunks[1] + 2 -- the added "ONE"
+      goto_row(S, row)
+      answer_inputs({ "Why uppercase?" })
+      session.comment()
+      assert.are.equal(1, #S.comments)
+      assert.are.same({ "add", "ONE" }, { S.comments[1].lines[1].type, S.comments[1].lines[1].text })
+      assert.is_truthy(virt_text(S):find("Why uppercase?", 1, true))
+      local under
+      for _, m in ipairs(marks(S)) do
+        if m[4].virt_lines then
+          under = m[2]
+        end
+      end
+      assert.are.equal(row - 1, under) -- directly under the commented row
+    end)
+
+    it("comments on selected lines with the key, edits with the same key and deletes with an empty text", function()
+      local S = open_mock()
+      goto_row(S, S.rendered.hunks[1] + 1)
+      answer_inputs({ "range comment" })
+      vim.fn.feedkeys("Vjc", "x")
+      assert.are.equal(1, #S.comments)
+      assert.are.equal(2, #S.comments[1].lines)
+      assert.is_truthy(virt_text(S):find("2 lines", 1, true))
+      -- edit: the box starts with the current text
+      local seen = {}
+      answer_inputs({ "edited" }, seen)
+      goto_row(S, S.rendered.hunks[1] + 2)
+      vim.fn.feedkeys("c", "x")
+      assert.are.equal("range comment", seen[1].default)
+      assert.are.equal("Edit comment: ", seen[1].prompt)
+      assert.are.equal("edited", S.comments[1].text)
+      assert.are.equal(1, #S.comments)
+      -- an empty text deletes
+      answer_inputs({ "" })
+      vim.fn.feedkeys("c", "x")
+      assert.are.equal(0, #S.comments)
+      assert.are.equal(0, #marks(S))
+    end)
+
+    it("needs a diff line, and a cancelled box adds nothing", function()
+      local S = open_mock()
+      goto_row(S, 1) -- the file title
+      local msgs = capture_notify(function()
+        session.comment()
+      end)
+      assert.is_truthy(msgs[1]:find("diff line", 1, true))
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({})
+      session.comment()
+      assert.are.equal(0, #S.comments)
+    end)
+
+    it("keeps a range inside one hunk", function()
+      local S = open_mock()
+      -- from the last line of hunk 1 over the header of hunk 2 into hunk 2
+      local last_of_first = S.rendered.hunks[2] - 1
+      goto_row(S, last_of_first)
+      answer_inputs({ "x" })
+      session.comment({ last_of_first, S.rendered.hunks[2] + 2 })
+      assert.are.equal(1, #S.comments)
+      assert.are.equal(1, #S.comments[1].lines)
+    end)
+
+    it("follows its lines after a reload and becomes outdated when they change", function()
+      local S = open_mock()
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({ "keep an eye on this" })
+      session.comment()
+      -- an unrelated change inside the same hunk: the comment stays on its lines
+      h.write(dir, "a.lua", "ONE\nTWO\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\nFIFTEEN\n")
+      session.refresh()
+      wait(function()
+        return table.concat(S.rendered.lines, "\n"):find("TWO", 1, true) ~= nil
+      end)
+      assert.is_nil(S.comments[1].outdated)
+      assert.is_truthy(virt_text(S):find("keep an eye on this", 1, true))
+      -- the commented line itself changes
+      h.write(dir, "a.lua", "UNO\nTWO\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\nFIFTEEN\n")
+      session.refresh()
+      wait(function()
+        return S.comments[1].outdated == true
+      end)
+      assert.are.equal(0, #marks(S)) -- not drawn on other lines
+      assert.are.equal(1, #S.comments) -- but not lost
+    end)
+
+    it("sends the comments to the chat as one read-only request", function()
+      local S = open_mock()
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({ "Use a constant here" })
+      session.comment()
+      local choices = {}
+      answer_selects({ "Chat" }, choices)
+      session.comment_submit()
+      assert.are.equal(4, #choices[1].items) -- chat, Claude Code, copy, save
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 2
+      end)
+      local request = S.conv.adapter.requests[1]
+      assert.is_truthy(request.prompt:find("You cannot modify files", 1, true))
+      assert.is_truthy(request.prompt:find("Use a constant here", 1, true))
+      assert.is_truthy(request.prompt:find("+ONE", 1, true)) -- the quoted line
+      assert.is_truthy(S.conv.entries[1].text:find("a.lua:1", 1, true))
+      assert.is_truthy(S.layout.wins.chat)
+      assert.are.equal(1, #S.comments) -- kept
+    end)
+
+    it("does not send to the chat while it is busy", function()
+      local S = open_mock()
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({ "c" })
+      session.comment()
+      S.conv.busy = true
+      answer_selects({ "Chat" })
+      local msgs = capture_notify(function()
+        session.comment_submit()
+      end)
+      S.conv.busy = false
+      assert.is_truthy(msgs[1]:find("still answering", 1, true))
+      assert.are.equal(0, #S.conv.entries)
+    end)
+
+    it("copies the comments as Markdown", function()
+      local S = open_mock()
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({ "Please rename" })
+      session.comment()
+      answer_selects({ "Copy" })
+      session.comment_submit()
+      local md = vim.fn.getreg('"')
+      assert.is_truthy(md:find("## 1. a.lua:1", 1, true))
+      assert.is_truthy(md:find("Please rename", 1, true))
+      assert.is_truthy(md:find("```diff", 1, true))
+    end)
+
+    it("saves the comments to a file", function()
+      local S = open_mock()
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({ "Please rename", vim.fn.tempname() .. "/deep/review.md" })
+      session.comment()
+      local path
+      stub("input", (function(orig)
+        return function(opts, cb)
+          path = opts.default
+          orig(opts, cb)
+        end
+      end)(vim.ui.input))
+      answer_selects({ "Save" })
+      -- the second input is the path; give our own
+      local target = vim.fn.tempname() .. "/deep/review.md"
+      vim.ui.input = function(_, cb)
+        cb(target)
+      end
+      session.comment_submit()
+      assert.are.equal(1, vim.fn.filereadable(target))
+      assert.is_truthy(table.concat(vim.fn.readfile(target), "\n"):find("Please rename", 1, true))
+      assert.is_nil(path) -- (the default path was only offered to the replaced stub)
+    end)
+
+    it("opens Claude Code with edit rights only after a confirmation, and keeps asking for permission", function()
+      local S = open_mock({ ai = { provider = "claude", claude = { cmd = FAKE } } })
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({ "Extract this into a function" })
+      session.comment()
+      local started = {}
+      local orig = vim.fn.jobstart
+      vim.fn.jobstart = function(argv, opts)
+        started[#started + 1] = { argv = argv, opts = opts }
+        return 1
+      end
+      -- cancelled: nothing starts
+      answer_selects({ "Claude Code", "Cancel" })
+      session.comment_submit()
+      assert.are.equal(0, #started)
+      -- confirmed
+      local confirm = {}
+      answer_selects({ "Claude Code", "Yes" }, confirm)
+      session.comment_submit()
+      vim.fn.jobstart = orig
+      assert.are.equal(1, #started)
+      local argv = started[1].argv
+      assert.are.equal(FAKE, argv[1])
+      assert.is_truthy(argv[2]:find("Extract this into a function", 1, true))
+      assert.is_truthy(argv[2]:find("Please make the changes", 1, true))
+      assert.is_true(vim.tbl_contains(argv, "default"))
+      assert.is_false(vim.tbl_contains(argv, "--tools"))
+      assert.is_false(vim.tbl_contains(argv, "acceptEdits"))
+      assert.are.equal(S.root, started[1].opts.cwd)
+      assert.is_truthy(confirm[2].opts.prompt:find("edit files", 1, true))
+    end)
+
+    describe("the Claude Code edit session", function()
+      local started, jobstart_orig
+      local function stub_jobstart(result)
+        started = {}
+        jobstart_orig = vim.fn.jobstart
+        vim.fn.jobstart = function(argv, opts)
+          started[#started + 1] = { argv = argv, opts = opts }
+          return result or 1
+        end
+      end
+      after_each(function()
+        if jobstart_orig then
+          vim.fn.jobstart = jobstart_orig
+          jobstart_orig = nil
+        end
+      end)
+      local function comment_once(S, text)
+        goto_row(S, S.rendered.hunks[1] + 2)
+        answer_inputs({ text or "Extract this" })
+        session.comment()
+      end
+      local function send_to_claude_code(pick)
+        local seen = {}
+        answer_selects({ "Claude Code", pick or "Yes" }, seen)
+        session.comment_submit()
+        return seen
+      end
+      local function finish(S, code)
+        local job = started[#started]
+        job.opts.on_exit(1, code or 0, "exit")
+        wait(function()
+          return S.term == nil
+        end, "the Claude Code view did not close")
+      end
+      local function open_claude()
+        return open_mock({ ai = { provider = "claude", claude = { cmd = FAKE } } })
+      end
+
+      it("starts a named session and keeps its output after Claude Code exits", function()
+        local S = open_claude()
+        comment_once(S)
+        stub_jobstart()
+        send_to_claude_code()
+        local argv = started[1].argv
+        assert.are.equal("--session-id", argv[3])
+        assert.is_truthy(argv[4]:match("^%x+%-%x+%-%x+%-%x+%-%x+$"))
+        local buf = S.term.buf
+        vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "Claude says hi", "edited a.lua" })
+        finish(S, 0)
+        assert.is_true(vim.api.nvim_buf_is_valid(buf)) -- the output is kept
+        assert.are.equal(buf, S.term_log)
+        assert.are.equal(S.layout.bufs.chat, vim.api.nvim_win_get_buf(S.layout.wins.chat))
+        assert.is_truthy(S.layout.wins.input) -- the chat is back, with its question box
+        assert.is_true(session.has_edit_session())
+      end)
+
+      it("shows the kept output on demand and goes back to the chat with q", function()
+        local S = open_claude()
+        comment_once(S)
+        stub_jobstart()
+        send_to_claude_code()
+        local buf = S.term.buf
+        vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "the transcript" })
+        finish(S, 0)
+        session.terminal_log()
+        assert.are.equal(buf, vim.api.nvim_win_get_buf(S.layout.wins.chat))
+        assert.is_truthy(vim.wo[S.layout.wins.chat].winbar:find("back to the chat", 1, true))
+        assert.is_nil(S.layout.wins.input)
+        assert.are.equal("the transcript", vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1])
+        vim.api.nvim_buf_call(buf, function()
+          assert.are.equal(1, vim.fn.maparg("q", "n", false, true).buffer)
+        end)
+        vim.fn.feedkeys("q", "x")
+        assert.are.equal(S.layout.bufs.chat, vim.api.nvim_win_get_buf(S.layout.wins.chat))
+        assert.is_truthy(S.layout.wins.input)
+        assert.is_nil(S.log_view)
+        vim.api.nvim_buf_call(buf, function()
+          assert.are.equal(0, vim.fn.maparg("q", "n", false, true).buffer or 0)
+        end)
+        assert.is_true(vim.api.nvim_buf_is_valid(buf)) -- still there for next time
+      end)
+
+      it("says so when there is no output, or Claude Code is running", function()
+        local S = open_claude()
+        local msgs = capture_notify(function()
+          session.terminal_log()
+        end)
+        assert.is_truthy(msgs[1]:find("No Claude Code output", 1, true))
+        comment_once(S)
+        stub_jobstart()
+        send_to_claude_code()
+        msgs = capture_notify(function()
+          session.terminal_log()
+        end)
+        assert.is_truthy(msgs[1]:find("running", 1, true))
+        finish(S, 0)
+      end)
+
+      it("continues the same session next time, with the new comments as the first message", function()
+        local S = open_claude()
+        comment_once(S, "first change")
+        stub_jobstart()
+        send_to_claude_code()
+        local id = started[1].argv[4]
+        local old_log = S.term.buf
+        finish(S, 0)
+
+        goto_row(S, S.rendered.hunks[1] + 3)
+        answer_inputs({ "second change" })
+        session.comment()
+        local seen = send_to_claude_code("continue")
+        assert.are.same({
+          "Yes, continue the earlier Claude Code session",
+          "Yes, start a new session",
+          "Cancel",
+        }, seen[2].items)
+        local argv = started[2].argv
+        assert.is_truthy(argv[2]:find("second change", 1, true)) -- the new comments go first
+        assert.are.same({ "--resume", id }, { argv[3], argv[4] })
+        assert.is_true(vim.tbl_contains(argv, "default"))
+        assert.is_false(vim.tbl_contains(argv, "--tools"))
+        finish(S, 0)
+        assert.is_false(vim.api.nvim_buf_is_valid(old_log)) -- only the latest output is kept
+        assert.is_true(vim.api.nvim_buf_is_valid(S.term_log))
+      end)
+
+      it("can start a new session instead, and forgets one that cannot be continued", function()
+        local S = open_claude()
+        comment_once(S)
+        stub_jobstart()
+        send_to_claude_code()
+        local first = started[1].argv[4]
+        finish(S, 0)
+        send_to_claude_code("start a new")
+        local second = started[2].argv
+        assert.are.equal("--session-id", second[3])
+        assert.are_not.equal(first, second[4])
+        finish(S, 0)
+        -- continuing fails (non-zero exit): the id is dropped
+        send_to_claude_code("continue")
+        assert.are.equal("--resume", started[3].argv[3])
+        local msgs = capture_notify(function()
+          finish(S, 1)
+        end)
+        assert.is_truthy(msgs[1]:find("could not continue", 1, true))
+        assert.is_false(session.has_edit_session())
+        local again = send_to_claude_code()
+        assert.are.same({ "Yes, open Claude Code", "Cancel" }, again[2].items) -- nothing to continue any more
+      end)
+
+      it("reopens the session without a message (:DifferEdit) and remembers it across closing the UI", function()
+        local S = open_claude()
+        local msgs = capture_notify(function()
+          session.edit(nil, true)
+        end)
+        assert.is_truthy(msgs[1]:find("No earlier", 1, true))
+        comment_once(S)
+        stub_jobstart()
+        send_to_claude_code()
+        local id = started[1].argv[4]
+        finish(S, 0)
+        session.close()
+        S = open_claude()
+        assert.is_true(session.has_edit_session())
+        session.edit(nil, true)
+        local argv = started[2].argv
+        assert.are.same({ FAKE, "--resume", id }, { argv[1], argv[2], argv[3] })
+        assert.is_true(vim.tbl_contains(argv, "default"))
+        finish(S, 0)
+      end)
+
+      it("drops the empty buffer when Claude Code cannot start", function()
+        local S = open_claude()
+        comment_once(S)
+        stub_jobstart(0)
+        local msgs = capture_notify(function()
+          send_to_claude_code()
+        end)
+        assert.is_truthy(msgs[1]:find("Could not start", 1, true))
+        assert.is_nil(S.term)
+        assert.is_nil(S.term_log)
+        assert.is_false(session.has_edit_session())
+        assert.are.equal(S.layout.bufs.chat, vim.api.nvim_win_get_buf(S.layout.wins.chat))
+      end)
+
+      it("deletes the kept output when the UI closes", function()
+        local S = open_claude()
+        comment_once(S)
+        stub_jobstart()
+        send_to_claude_code()
+        finish(S, 0)
+        local buf = S.term_log
+        session.close()
+        assert.is_false(vim.api.nvim_buf_is_valid(buf))
+      end)
+    end)
+
+    it("the mock provider has no Claude Code view", function()
+      local S = open_mock()
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({ "c" })
+      session.comment()
+      answer_selects({ "Claude Code", "Yes" })
+      local msgs = capture_notify(function()
+        session.comment_submit()
+      end)
+      assert.is_truthy(msgs[1]:find("no terminal UI", 1, true))
+    end)
+
+    it("says so when there is nothing to send, and clears everything", function()
+      local S = open_mock()
+      local msgs = capture_notify(function()
+        session.comment_submit()
+      end)
+      assert.is_truthy(msgs[1]:find("No comments yet", 1, true))
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({ "x" })
+      session.comment()
+      session.comments_clear()
+      assert.are.same({}, S.comments)
+      assert.are.equal(0, #marks(S))
+    end)
+
+    it("lists the comments and jumps to, or deletes, one", function()
+      local S = open_mock()
+      goto_row(S, S.rendered.hunks[2] + 2)
+      answer_inputs({ "second hunk comment" })
+      session.comment()
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({ "first hunk comment" })
+      session.comment()
+      assert.are.equal(2, #S.comments)
+      -- jump to the one in the second hunk
+      goto_row(S, 1)
+      answer_selects({ "second hunk", "Jump" })
+      session.comments_list()
+      assert.are.equal(S.rendered.hunks[2] + S.comments[1].first, vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1])
+      -- delete the first hunk's comment
+      answer_selects({ "first hunk", "Delete" })
+      session.comments_list()
+      assert.are.equal(1, #S.comments)
+      assert.are.equal("second hunk comment", S.comments[1].text)
+    end)
+
+    it("never changes the files or git's view of them", function()
+      local S = open_mock()
+      local before = { h.git(dir, "diff", "HEAD"), h.git(dir, "status", "--porcelain"), table.concat(vim.fn.readfile(dir .. "/a.lua"), "\n") }
+      goto_row(S, S.rendered.hunks[1] + 2)
+      answer_inputs({ "c1" })
+      session.comment()
+      answer_selects({ "Copy" })
+      session.comment_submit()
+      session.comments_clear()
+      assert.are.same(before, { h.git(dir, "diff", "HEAD"), h.git(dir, "status", "--porcelain"), table.concat(vim.fn.readfile(dir .. "/a.lua"), "\n") })
+      assert.is_false(vim.bo[S.layout.bufs.diff].modifiable)
+    end)
+  end)
+
+  it("does nothing for a clean repository", function()
+    h.git(dir, "checkout", "-q", "--", "a.lua")
+    os.remove(dir .. "/c.lua")
+    local tabs = #vim.api.nvim_list_tabpages()
+    session.open()
+    vim.wait(500, function()
+      return false
+    end)
+    assert.is_nil(session.get())
+    assert.are.equal(tabs, #vim.api.nvim_list_tabpages())
+  end)
+end)

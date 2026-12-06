@@ -1,0 +1,114 @@
+# differ.nvim
+
+Review code written by AI inside Neovim. See the changed files, a unified diff and a conversation with Claude side by side, ask about a hunk, a selection or a file, and jump from the answer straight to the code it talks about.
+
+```
+┌ Changes ──┬ diff ─────────────────────┬ Claude ─────────────┐
+│ files     │ unified diff of the file  │ question / answer   │
+│ + status  │ (word diff, syntax)       │ code under each ref │
+└───────────┴───────────────────────────┴─────────────────────┘
+```
+
+- Git changes against `HEAD` (staged, unstaged and untracked), refreshed automatically.
+- Ask the AI about the current hunk, selected diff lines, a file or all changes; follow-up questions keep the context.
+- `K` on a hunk asks Claude why it was implemented this way and shows a short note right under the hunk header (virtual lines only: files, git and the diff are never changed; a note disappears when its hunk changes).
+- `a` on a hunk (or selection) that has a note continues from it: the note's question and answer open the chat, and the AI gets them with the diff.
+- Review comments: `c` on a line, then `S` sends them all as one change request. They follow their lines after a reload and are marked outdated when the lines change. Sending to Claude Code starts an interactive session that may edit files but asks before every edit. That session is remembered for the repository while Neovim runs: sending again offers to continue it (the conversation is stored by Claude Code), `gT` reopens it, and when it exits its output stays available with `gL`; the chat and Markdown options never edit anything.
+- When an answer points at code, the diff moves there by itself (set `review.follow_references = false` to stop that).
+- Answers show the referenced code underneath; `<CR>` opens it in the centre pane (also for `path:line` written in the text, and for the previous version of deleted lines).
+- Uses the **Claude Code CLI** with your subscription login. No API key. The AI can only read files (`Read`, `Grep`, `Glob`); it cannot edit anything.
+- `:DifferTerminal` continues the same session in the real Claude Code UI.
+
+## Requirements
+
+- Neovim 0.11+
+- `git`
+- [Claude Code](https://claude.com/claude-code) logged in (`claude` on `$PATH`) — or use the `mock` provider to try the UI offline
+- Optional: `nvim-web-devicons` or `mini.icons` (file icons), treesitter parsers (syntax colors)
+
+## Install
+
+lazy.nvim:
+
+```lua
+{
+  "kzzis/differ.nvim",
+  cmd = { "Differ", "DifferAsk", "DifferClose", "DifferRefresh", "DifferToggleChat",
+          "DifferCancel", "DifferReset", "DifferTerminal", "DifferBack" },
+  keys = { { "<leader>df", "<cmd>Differ<cr>", desc = "Differ" } },
+  opts = {},
+}
+```
+
+## Usage
+
+`:Differ` opens the review tab. Keys (buffer-local, all configurable):
+
+| Pane | Key | Action |
+|---|---|---|
+| any | `]c` `[c` | next / previous hunk (accepts a count) |
+| any | `]f` `[f` | next / previous file |
+| any | `R` | refresh now |
+| any | `q` | close |
+| files | `<CR>` | focus the diff |
+| diff | `<CR>` | open the source at this line (deleted line: previous version) |
+| diff | `a` / visual `a` | ask about the hunk / the selected lines |
+| files | `a` | ask about the file |
+| diff | `K` / `gK` | explain why the hunk was implemented this way, as a note under the hunk: `K` opens a question box (the default question is filled in; Enter sends it, or edit it first), `gK` asks the default question right away |
+| diff | visual `K` / `gK` | the same for just the selected lines (the note sits under the last of them) |
+| diff | `gh` | show / hide the notes |
+| diff | `c` / visual `c` | comment on the line / the selected lines (the same key edits it; an empty text deletes it) |
+| diff | `gC` | list the comments: jump, edit or delete |
+| diff / chat | `gT` / `gL` | continue the Claude Code session that may edit files / show the output of the last Claude Code view again (`q` goes back) |
+| diff | `S` | send the comments as a change request: to the read-only chat, to Claude Code (it asks before every edit), copy as Markdown, or save as a file |
+| chat | `a` | follow-up question |
+| chat | `<CR>` | show the code of the reference under the cursor |
+| chat | `]]` `[[` | next / previous turn (folds: `za`, `zM`, `zR`) |
+| chat | `T` | continue in the real Claude Code UI |
+| any | `<C-c>` | cancel the running request |
+| any | `<leader>dl` / `<leader>dc` | show / hide the file list / the chat (`:DifferToggleFiles`, `:DifferToggleChat`) |
+| shown source | `<BS>` `q` | back to the diff |
+
+Mouse: click a file to select it (double click: go to its diff), click a code location or a file in the chat to open it in the centre pane, click `Files` / `Chat` in the centre pane's top bar to show or hide those panes.
+
+Move between panes with your usual window keys (`<C-w>h/j/k/l`, AstroNvim's `<C-h/j/k/l>`).
+Commands: `:Differ`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
+
+## Configuration
+
+Defaults (see `lua/differ/config.lua`):
+
+```lua
+require("differ").setup({
+  ai = {
+    provider = "claude",          -- "claude" | "mock"
+    max_context_chars = 60000,    -- upper bound for the diff sent with a question
+    exclude = { ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "secrets/**" }, -- never sent to the AI
+    claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
+  },
+  git = { base = nil, include_untracked = true }, -- base nil = HEAD
+  ui = { files_width = 38, chat_width = 50, syntax = true, word_diff = true },
+  review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
+  keys = { ... },                 -- set any key to false to disable it
+})
+```
+
+## Safety
+
+- Every request passes `--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config`, also on resumed sessions. The adapter checks the tool list Claude reports and aborts if it contains anything else.
+- Diffs of files matching `ai.exclude` are not sent.
+- Paths returned by the AI are untrusted: they must resolve (symlinks included) to a file inside the repository, otherwise they are refused.
+- Anything the AI reads or sees (diff text, files) is treated as data by the system prompt, but the tool restriction — not the prompt — is what keeps it read-only.
+- Questions and the diff you ask about are sent to Anthropic through the Claude Code CLI.
+
+## Development
+
+```
+make test        # needs plenary.nvim (PLENARY=/path/to/plenary.nvim if not auto-detected)
+```
+
+Tests use a fake `claude` script and the mock adapter, so they run offline.
+
+## License
+
+MIT
