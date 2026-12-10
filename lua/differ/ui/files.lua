@@ -59,18 +59,124 @@ function M.truncate(s, max)
   return table.concat(out) .. "…"
 end
 
+--- Directory icon from mini.icons when it is installed (nvim-web-devicons has none).
+---@param name string directory name
+---@return string? icon
+---@return string? highlight group
+function M.default_dir_icon(name)
+  local ok_mini, mini = pcall(require, "mini.icons")
+  if ok_mini then
+    local icon, hl = mini.get("directory", name)
+    return icon, hl
+  end
+end
+
 ---@class DifferFilesOpts
 ---@field width integer window width
+---@field view "list"|"tree"? layout of the list (default "list")
 ---@field icon fun(name: string): string?, string? icon provider (default: M.default_icon)
+---@field dir_icon fun(name: string): string?, string? directory icon provider for the tree (default: M.default_dir_icon)
 
---- Lines of the file list. Line 1 = title, line 2 = blank, entry i is on line i + 2.
---- Each entry: `<icon> <name> <dir/>`; the status (`??`, `M`, ...) is returned separately and
---- shown right-aligned as virtual text. Long directories are shortened to fit the width.
+--- Where each file ended up on screen.
+---@class DifferFilesMap
+---@field rows table<integer, integer> 1-based buffer line -> file index (directory and title lines are absent)
+---@field lines table<integer, integer> file index -> 1-based buffer line
+---@field order integer[] file indexes in display order (what ]f / [f follow)
+
+--- One file row: `<indent><icon> <name>[ <dir/>][ ← old]`, fitted to the width.
+---@param f DifferChange
+---@param row integer 0-based line
+---@param indent string leading spaces (tree view)
+---@param with_dir boolean show the directory after the name (list view)
+---@return string line
+---@return DifferFilesMark[] marks
+---@return DifferFilesVirt virt
+local function file_row(f, row, indent, with_dir, width, icon_of)
+  local name = vim.fs.basename(f.path)
+  local dir = ""
+  if with_dir then
+    dir = vim.fs.dirname(f.path)
+    dir = (dir == "." or dir == "") and "" or (dir .. "/")
+  end
+  local status = f.untracked and "??" or f.status
+  local marks = {}
+
+  local icon, icon_hl = icon_of(name)
+  local prefix = indent .. (icon and (icon .. " ") or "")
+  -- room for the name and directory: window width minus the status column and a gap
+  local avail = width - dw(status) - 2
+  local extra = ""
+  if f.old_path and vim.fs.basename(f.old_path) ~= name then
+    extra = "← " .. vim.fs.basename(f.old_path)
+  end
+
+  local text_name = name
+  if dw(prefix) + dw(text_name) > avail then
+    text_name, dir, extra = M.truncate(name, math.max(avail - dw(prefix), 1)), "", ""
+  end
+  local rest = avail - dw(prefix) - dw(text_name)
+  local tail = ""
+  if dir ~= "" and rest >= 5 then
+    tail = " " .. M.truncate(dir, rest - 1)
+    rest = rest - dw(tail)
+  end
+  if extra ~= "" and rest >= dw(extra) + 1 then
+    tail = tail .. " " .. extra
+  end
+
+  local line = prefix .. text_name .. tail
+  if icon and icon_hl then
+    marks[#marks + 1] = { row, #indent, #indent + #icon, icon_hl }
+  end
+  if tail ~= "" then
+    marks[#marks + 1] = { row, #prefix + #text_name, #line, "DifferDir" }
+  end
+  return line, marks, { row, status, STATUS_HL[status] or "Normal" }
+end
+
+---@class DifferFilesNode
+---@field dirs table<string, DifferFilesNode>
+---@field files integer[] file indexes directly in this directory
+
+--- Directory tree of the changed files.
+---@param files DifferChange[]
+---@return DifferFilesNode
+local function build_tree(files)
+  local root = { dirs = {}, files = {} }
+  for i, f in ipairs(files) do
+    local node = root
+    local parts = vim.split(f.path, "/", { plain = true })
+    for k = 1, #parts - 1 do
+      local part = parts[k]
+      node.dirs[part] = node.dirs[part] or { dirs = {}, files = {} }
+      node = node.dirs[part]
+    end
+    node.files[#node.files + 1] = i
+  end
+  return root
+end
+
+---@param node DifferFilesNode
+local function dir_names(node)
+  local names = vim.tbl_keys(node.dirs)
+  table.sort(names)
+  return names
+end
+
+--- Lines of the file list. Line 1 = title, line 2 = blank, then the entries.
+---
+--- "list": one row per file, `<icon> <name> <dir/>`, in the order of `files`.
+--- "tree": directories first, then the files of each directory, indented by depth. A directory
+--- whose only content is one subdirectory is shown on one line with it (`src/app/`).
+---
+--- The status (`??`, `M`, ...) is returned separately and shown right-aligned as virtual text.
+--- Long names and directories are shortened to fit the width.
 ---@param files DifferChange[]
 ---@param opts DifferFilesOpts?
 ---@return string[] lines
 ---@return DifferFilesMark[] marks
 ---@return DifferFilesVirt[] virts
+---@return DifferFilesMap map
 function M.render(files, opts)
   opts = opts or {}
   local width = opts.width or 40
@@ -78,63 +184,70 @@ function M.render(files, opts)
   local lines = { string.format("Changes (%d)", #files), "" }
   local marks = { { 0, 0, #lines[1], "Title" } }
   local virts = {}
+  local map = { rows = {}, lines = {}, order = {} }
 
-  for _, f in ipairs(files) do
-    local name = vim.fs.basename(f.path)
-    local dir = vim.fs.dirname(f.path)
-    dir = (dir == "." or dir == "") and "" or (dir .. "/")
-    local status = f.untracked and "??" or f.status
+  local function add_file(i, indent, with_dir)
     local row = #lines
-
-    local icon, icon_hl = icon_of(name)
-    local prefix = icon and (icon .. " ") or ""
-    -- room for the name and directory: window width minus the status column and a gap
-    local avail = width - dw(status) - 2
-    local extra = ""
-    if f.old_path and vim.fs.basename(f.old_path) ~= name then
-      extra = "← " .. vim.fs.basename(f.old_path)
-    end
-
-    local text_name = name
-    if dw(prefix) + dw(text_name) > avail then
-      text_name, dir, extra = M.truncate(name, math.max(avail - dw(prefix), 1)), "", ""
-    end
-    local rest = avail - dw(prefix) - dw(text_name)
-    local tail = ""
-    if dir ~= "" and rest >= 5 then
-      tail = " " .. M.truncate(dir, rest - 1)
-      rest = rest - dw(tail)
-    end
-    if extra ~= "" and rest >= dw(extra) + 1 then
-      tail = tail .. " " .. extra
-    end
-
-    local line = prefix .. text_name .. tail
+    local line, m, v = file_row(files[i], row, indent, with_dir, width, icon_of)
     lines[#lines + 1] = line
-    if icon and icon_hl then
-      marks[#marks + 1] = { row, 0, #icon, icon_hl }
-    end
-    if tail ~= "" then
-      marks[#marks + 1] = { row, #prefix + #text_name, #line, "DifferDir" }
-    end
-    virts[#virts + 1] = { row, status, STATUS_HL[status] or "Normal" }
+    vim.list_extend(marks, m)
+    virts[#virts + 1] = v
+    map.rows[row + 1], map.lines[i] = i, row + 1
+    map.order[#map.order + 1] = i
   end
-  return lines, marks, virts
+
+  if opts.view ~= "tree" then
+    for i in ipairs(files) do
+      add_file(i, "", true)
+    end
+    return lines, marks, virts, map
+  end
+
+  local dir_icon_of = opts.dir_icon or M.default_dir_icon
+  ---@param node DifferFilesNode
+  ---@param depth integer
+  local function walk(node, depth)
+    local indent = string.rep("  ", depth)
+    for _, name in ipairs(dir_names(node)) do
+      local child, label = node.dirs[name], name
+      -- fold chains of single subdirectories into one line
+      while #child.files == 0 and vim.tbl_count(child.dirs) == 1 do
+        local only = next(child.dirs)
+        label, child = label .. "/" .. only, child.dirs[only]
+      end
+      local row = #lines
+      local icon, icon_hl = dir_icon_of(label)
+      local prefix = indent .. (icon and (icon .. " ") or "")
+      local text = M.truncate(label .. "/", math.max(width - 1 - dw(prefix), 1))
+      lines[#lines + 1] = prefix .. text
+      if icon and icon_hl then
+        marks[#marks + 1] = { row, #indent, #indent + #icon, icon_hl }
+      end
+      marks[#marks + 1] = { row, #prefix, #prefix + #text, "DifferDir" }
+      walk(child, depth + 1)
+    end
+    for _, i in ipairs(node.files) do
+      add_file(i, indent, false)
+    end
+  end
+  walk(build_tree(files), 0)
+  return lines, marks, virts, map
 end
 
---- Index of the file shown on a buffer line, or nil for the title lines.
+--- Index of the file shown on a buffer line, or nil for the title and directory lines.
+---@param map DifferFilesMap
 ---@param lnum integer 1-based
----@param count integer number of files
-function M.index_at(lnum, count)
-  local i = lnum - 2
-  if i >= 1 and i <= count then
-    return i
-  end
+---@return integer?
+function M.index_at(map, lnum)
+  return map and map.rows[lnum]
 end
 
+--- Buffer line (1-based) of a file, or nil when it is not shown.
+---@param map DifferFilesMap
 ---@param idx integer
-function M.line_of(idx)
-  return idx + 2
+---@return integer?
+function M.line_of(map, idx)
+  return map and map.lines[idx]
 end
 
 ---@param buf integer

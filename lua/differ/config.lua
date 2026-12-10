@@ -1,7 +1,7 @@
 ---@class DifferConfig
 ---@field ai { provider: string, read_only: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer } }
 ---@field git { base: string?, include_untracked: boolean }
----@field ui { layout: string, files_width: integer, chat_width: integer, syntax: boolean, word_diff: boolean }
+---@field ui { layout: string, files_width: integer, files_view: "list"|"tree", chat_width: integer, syntax: boolean, word_diff: boolean }
 ---@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean }
 ---@field keys table<string, string|false> buffer-local keymaps of the review UI (false disables)
 
@@ -18,11 +18,13 @@ M.defaults = {
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
   },
   git = { base = nil, include_untracked = true }, -- nil: HEAD (or the empty tree before the first commit)
-  ui = { layout = "three-pane", files_width = 38, chat_width = 50, syntax = true, word_diff = true },
+  -- files_view: "list" (name + directory per row) or "tree" (grouped by directory); `t` switches
+  ui = { layout = "three-pane", files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true },
   review = { persist = false, auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
   -- Buffer-local keys. Pane movement is left to Vim (<C-w>...) and your own window mappings.
   keys = {
     open = "<CR>", -- file list: focus the diff / diff: jump to source
+    files_view = "t", -- file list: switch between the list and the tree view (:DifferFilesView)
     next_hunk = "]c", -- accepts a count, like Vim's diff-mode motion
     prev_hunk = "[c",
     next_file = "]f",

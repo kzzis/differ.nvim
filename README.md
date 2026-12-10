@@ -51,6 +51,7 @@ lazy.nvim:
 | any | `R` | refresh now |
 | any | `q` | close |
 | files | `<CR>` | focus the diff |
+| files | `t` | switch between the list and the tree view (`:DifferFilesView [list\|tree]`) |
 | diff | `<CR>` | open the source at this line (deleted line: previous version) |
 | diff | `a` / visual `a` | ask about the hunk / the selected lines |
 | files | `a` | ask about the file |
@@ -72,7 +73,9 @@ lazy.nvim:
 Mouse: click a file to select it (double click: go to its diff), click a code location or a file in the chat to open it in the centre pane, click `Files` / `Chat` in the centre pane's top bar to show or hide those panes.
 
 Move between panes with your usual window keys (`<C-w>h/j/k/l`, AstroNvim's `<C-h/j/k/l>`).
-Commands: `:Differ`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
+The file list has two views: `list` (one row per file with its directory, the default) and `tree` (files grouped under their directories, directories first; a directory holding only one subdirectory shares its line, as in `src/app/`). `]f` / `[f` follow the order on screen. The view you pick is kept for the next `:Differ` while Neovim runs; set the starting one with `ui.files_view`.
+
+Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
 
 ## Configuration
 
@@ -87,7 +90,7 @@ require("differ").setup({
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
   },
   git = { base = nil, include_untracked = true }, -- base nil = HEAD
-  ui = { files_width = 38, chat_width = 50, syntax = true, word_diff = true },
+  ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true }, -- files_view: "list" | "tree"
   review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
   keys = { ... },                 -- set any key to false to disable it
 })

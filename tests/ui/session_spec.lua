@@ -117,6 +117,53 @@ describe("review session (headless UI)", function()
     assert.are.equal(win, vim.api.nvim_get_current_win()) -- focus stays in the list
   end)
 
+  it("switches the file list between the list and the tree view", function()
+    h.write(dir, "sub/d.lua", "d\n")
+    h.git(dir, "add", "sub/d.lua")
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    local win = S.layout.wins.files
+    assert.are.same({ "Changes (3)", "", "a.lua", "c.lua", "d.lua sub/" }, buf_lines(S.layout.bufs.files))
+
+    session.select(2) -- c.lua
+    vim.api.nvim_set_current_win(win)
+    vim.fn.feedkeys("t", "xt")
+    assert.are.same({ "Changes (3)", "", "sub/", "  d.lua", "a.lua", "c.lua" }, buf_lines(S.layout.bufs.files))
+    assert.are.equal(2, S.selected) -- the selection survives the switch
+    assert.are.equal(6, vim.api.nvim_win_get_cursor(win)[1])
+
+    -- ]f / [f follow the order on screen
+    session.step_file(-1)
+    assert.are.equal(1, S.selected) -- a.lua
+    session.step_file(-1)
+    assert.are.equal(3, S.selected) -- sub/d.lua comes first in the tree
+    assert.are.equal(4, vim.api.nvim_win_get_cursor(win)[1])
+    session.step_file(-1) -- clamped at the first file on screen
+    assert.are.equal(3, S.selected)
+
+    -- a directory line is not a file
+    vim.api.nvim_win_set_cursor(win, { 3, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = S.layout.bufs.files })
+    assert.are.equal(3, S.selected)
+
+    -- the view is kept for the next :Differ
+    session.close()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    S = session.get()
+    assert.are.equal("sub/", buf_lines(S.layout.bufs.files)[3])
+    assert.are.equal(3, S.selected) -- the first file on screen
+    session.files_view("list")
+    assert.are.equal("a.lua", buf_lines(S.layout.bufs.files)[3])
+    assert.are.equal(3, S.selected)
+    assert.are.equal(5, vim.api.nvim_win_get_cursor(S.layout.wins.files)[1])
+  end)
+
   it("refreshes by itself when a file changes on disk", function()
     session.open()
     wait(function()
