@@ -5,7 +5,10 @@ INTRODUCTION                                                    *differ*
 
 Three panes: changed files, a unified diff and a conversation with Claude.
 Requires Neovim 0.11+, git and the Claude Code CLI (subscription login).
-The AI is read-only (Read, Grep, Glob).
+The AI is read-only (Read, Grep, Glob). When you ask for a change in the
+chat, it proposes edits, shown as small diffs; differ writes them only when you
+apply them (`ga`, `gA`), and tells the AI with the next question what you
+applied or rejected.
 
 ==============================================================================
 COMMANDS                                                *differ-commands*
@@ -83,6 +86,11 @@ are kept for the next :Differ while Neovim runs.
   ask `a`                            Hunk / file / selection / follow-up.
   cancel `<C-c>`                     Cancel the request.
   open_ref `<CR>`                    Chat: show the referenced code.
+  apply_edit `ga`                    Chat: apply the proposed change under the
+                                     cursor (a failed one: try again).
+  reject_edit `gr`                   Chat: reject the proposed change.
+  apply_all_edits `gA`               Chat: apply all pending changes of the
+                                     answer.
   back `<BS>`                        Shown source: back to the diff (`q` and
                                      the hunk / file keys also work).
   next_turn `]]`  prev_turn `[[`     Chat: move between turns.
@@ -117,7 +125,9 @@ Use `provider = "mock"` to try the UI without the CLI.
 
 Highlight groups: DifferUserBand, DifferAIBand, DifferUserTitle,
 DifferAITitle, DifferMeta, DifferRef, DifferKey, DifferError,
-DifferBusy, DifferCode, DifferSnippet, DifferSnippetHit, DifferDir.
+DifferBusy, DifferCode, DifferSnippet, DifferSnippetHit, DifferDir,
+DifferEditTitle, DifferEditAdd, DifferEditDel, DifferEditApplied,
+DifferEditPending.
 
 ==============================================================================
 SAFETY                                                    *differ-safety*
@@ -125,5 +135,9 @@ SAFETY                                                    *differ-safety*
 Every request passes `--tools Read,Grep,Glob --permission-mode dontAsk
 --strict-mcp-config`, also when resuming. Files matching `ai.exclude` are not
 sent. Paths returned by the AI must resolve to a file inside the repository.
+A proposed change is written only when you apply it, and only if its file is
+inside the repository and not in `.git` or `ai.exclude`, its buffer has no
+unsaved changes, and the text to replace occurs exactly once (a new file is
+only created where none exists).
 
 vim:tw=78:ft=help:norl:

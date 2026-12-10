@@ -24,6 +24,19 @@ local SCHEMA = vim.json.encode({
         required = { "file", "line" },
       },
     },
+    edits = {
+      type = "array",
+      items = {
+        type = "object",
+        properties = {
+          file = { type = "string" },
+          old_string = { type = "string" },
+          new_string = { type = "string" },
+          description = { type = "string" },
+        },
+        required = { "file", "old_string", "new_string" },
+      },
+    },
   },
   required = { "message", "references" },
 })
@@ -39,6 +52,13 @@ local SYSTEM_PROMPT = table.concat({
   "or \"old\" for removed lines, and `description` says in a few words why the location matters.",
   "Also write each location in the text as `path:line`.",
   "The answer is shown in a narrow side pane: use short paragraphs and bullet lists; use a table only for a small comparison with at most three short columns.",
+  "When the user asks you to change code (fix, add, rename, refactor, ...), you still cannot modify files yourself:",
+  "propose the changes in `edits` and say in `message` what they do; the user applies or rejects each one.",
+  "Each edit replaces `old_string` with `new_string` in `file` (the path relative to the repository root).",
+  "`old_string` must be copied exactly from the current file (read it first), including indentation,",
+  "and must occur exactly once in that file: include enough surrounding lines to make it unique, but keep edits small.",
+  "To create a new file, use an empty `old_string` and the whole content as `new_string`.",
+  "Only propose edits when the user asks for a change; otherwise leave `edits` empty.",
 }, " ")
 
 ---@class DifferClaudeArgs
@@ -252,11 +272,11 @@ function Adapter:send(request, cb)
     local so = ev.structured_output
     local resp
     if type(so) == "table" and type(so.message) == "string" then
-      resp = { message = so.message, references = so.references or {} }
+      resp = { message = so.message, references = so.references or {}, edits = so.edits }
     else
       local ok, decoded = pcall(vim.json.decode, ev.result or "", { luanil = { object = true, array = true } })
       if ok and type(decoded) == "table" and type(decoded.message) == "string" then
-        resp = { message = decoded.message, references = decoded.references or {} }
+        resp = { message = decoded.message, references = decoded.references or {}, edits = decoded.edits }
       else
         resp = { message = tostring(ev.result or ""), references = {} }
       end

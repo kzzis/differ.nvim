@@ -1,4 +1,6 @@
 --- Conversation state: entries shown in the chat pane and the running request.
+local edits = require("differ.review.edits")
+
 local M = {}
 
 ---@class DifferEntry
@@ -13,6 +15,7 @@ local M = {}
 ---@field tools DifferTool[]? what the AI read or searched while answering
 ---@field snips table<integer, { first: integer, text: string[], hit_from: integer, hit_to: integer, lang: string? }>? code shown under each reference
 ---@field sig string? signature of the changes when the answer arrived
+---@field edits DifferEdit[]? changes the AI proposed (applied only when the user says so)
 
 ---@class DifferConversation
 ---@field adapter DifferAdapter
@@ -75,6 +78,8 @@ function C:ask(args)
     on_complete = function(resp)
       if not ai.done then
         ai.text, ai.references, ai.cost = resp.message, resp.references or {}, resp.cost_usd
+        local proposed = edits.normalize(resp.edits)
+        ai.edits = #proposed > 0 and proposed or nil
         if self.on_done then
           pcall(self.on_done, ai)
         end

@@ -12,9 +12,16 @@
 ---@field side "old"|"new"?
 ---@field description string?
 
+---@class DifferProposedEdit a change the AI proposes; differ applies it only when the user says so
+---@field file string path relative to the repository root
+---@field old_string string exact text to replace ("" = create a new file)
+---@field new_string string replacement
+---@field description string?
+
 ---@class DifferResponse
 ---@field message string Markdown answer
 ---@field references DifferReference[]
+---@field edits DifferProposedEdit[]? proposed changes (untrusted: validated before they are applied)
 ---@field session_id string?
 ---@field cost_usd number?
 

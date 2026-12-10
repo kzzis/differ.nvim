@@ -990,6 +990,104 @@ describe("review session (headless UI)", function()
     end)
   end)
 
+  describe("changes proposed in the chat", function()
+    local function open_with_edits(proposed)
+      config.setup({ ai = { provider = "mock" } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      local S = session.get()
+      S.conv.adapter.opts.response = function()
+        return { message = "Here is the change.", references = {}, edits = proposed }
+      end
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.ask("hunk")
+      assert.is_true(session.submit("rename ONE"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 2
+      end)
+      return S
+    end
+
+    local function cursor_on(S, text)
+      for i, l in ipairs(buf_lines(S.layout.bufs.chat)) do
+        if l:find(text, 1, true) then
+          vim.api.nvim_set_current_win(S.layout.wins.chat)
+          vim.api.nvim_win_set_cursor(S.layout.wins.chat, { i, 0 })
+          return
+        end
+      end
+      error("not in the chat: " .. text)
+    end
+
+    local function file(name)
+      return table.concat(vim.fn.readfile(dir .. "/" .. name), "\n")
+    end
+
+    it("shows a proposal with its diff and applies it", function()
+      local S = open_with_edits({ { file = "a.lua", old_string = "ONE\n", new_string = "UNO\n", description = "rename" } })
+      local chat = table.concat(buf_lines(S.layout.bufs.chat), "\n")
+      assert.is_truthy(chat:find("Proposed changes  ga apply · gr reject · gA apply all", 1, true))
+      assert.is_truthy(chat:find("✎ a.lua:1  pending", 1, true))
+      assert.is_truthy(chat:find("  - ONE\n  + UNO", 1, true))
+      assert.are.equal("ONE", file("a.lua"):sub(1, 3)) -- nothing written yet
+
+      cursor_on(S, "+ UNO")
+      session.apply_edit()
+      assert.are.equal("UNO", file("a.lua"):sub(1, 3))
+      assert.is_truthy(table.concat(buf_lines(S.layout.bufs.chat), "\n"):find("✎ a.lua:1  ✓ applied", 1, true))
+      wait(function()
+        return table.concat(buf_lines(S.layout.bufs.diff), "\n"):find("UNO", 1, true) ~= nil
+      end, "the diff was not refreshed")
+
+      -- the next question tells the AI what became of its proposal
+      session.ask_followup()
+      assert.is_true(session.submit("thanks"))
+      local sent = S.conv.adapter.requests[#S.conv.adapter.requests].prompt
+      assert.is_truthy(sent:find("- a.lua: applied", 1, true))
+    end)
+
+    it("rejects a proposal without touching the file", function()
+      local S = open_with_edits({ { file = "a.lua", old_string = "ONE", new_string = "UNO" } })
+      cursor_on(S, "✎ a.lua")
+      session.reject_edit()
+      assert.is_truthy(table.concat(buf_lines(S.layout.bufs.chat), "\n"):find("✎ a.lua:1  rejected", 1, true))
+      assert.is_falsy(table.concat(buf_lines(S.layout.bufs.chat), "\n"):find("+ UNO", 1, true))
+      assert.are.equal("ONE", file("a.lua"):sub(1, 3))
+    end)
+
+    it("applies all pending changes and shows why one failed", function()
+      local S = open_with_edits({
+        { file = "a.lua", old_string = "FIFTEEN", new_string = "15" },
+        { file = "b.lua", old_string = "not there", new_string = "y" },
+        { file = "../outside.lua", old_string = "", new_string = "x" },
+        { file = "d/new.lua", old_string = "", new_string = "return 1\n" },
+      })
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      session.apply_all_edits()
+      vim.notify = orig
+      assert.are.equal("[differ] Applied 2 changes; 2 failed (see the chat)", msgs[#msgs])
+      assert.is_truthy(file("a.lua"):find("\n15$"))
+      assert.are.equal("x", file("b.lua"))
+      assert.are.equal("return 1", file("d/new.lua"))
+      assert.is_nil(vim.uv.fs_stat(vim.fs.dirname(dir) .. "/outside.lua"))
+      local chat = table.concat(buf_lines(S.layout.bufs.chat), "\n")
+      assert.is_truthy(chat:find("✎ b.lua  ⚠ failed\n  ⚠ the text to replace is no longer in b.lua", 1, true))
+      assert.is_truthy(chat:find("✎ d/new.lua:1 (new file)  ✓ applied", 1, true))
+    end)
+
+    it("does nothing on lines without a proposal", function()
+      local S = open_with_edits({ { file = "a.lua", old_string = "ONE", new_string = "UNO" } })
+      cursor_on(S, "Here is the change.")
+      session.apply_edit()
+      assert.are.equal("ONE", file("a.lua"):sub(1, 3))
+    end)
+  end)
+
   describe("inline notes (explain)", function()
     local function open_mock()
       config.setup({ ai = { provider = "mock" } })

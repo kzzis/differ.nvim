@@ -16,7 +16,8 @@ Review code written by AI inside Neovim. See the changed files, a unified diff a
 - Review comments: `c` on a line, then `S` sends them all as one change request. They follow their lines after a reload and are marked outdated when the lines change. Sending to Claude Code starts an interactive session that may edit files but asks before every edit. That session is remembered for the repository while Neovim runs: sending again offers to continue it (the conversation is stored by Claude Code), `gT` reopens it, and when it exits its output stays available with `gL`; the chat and Markdown options never edit anything.
 - When an answer points at code, the diff moves there by itself (set `review.follow_references = false` to stop that).
 - Answers show the referenced code underneath; `<CR>` opens it in the centre pane (also for `path:line` written in the text, and for the previous version of deleted lines).
-- Uses the **Claude Code CLI** with your subscription login. No API key. The AI can only read files (`Read`, `Grep`, `Glob`); it cannot edit anything.
+- Ask for a change in the chat ("add a nil check here", "rename this") and the AI proposes edits: each one is shown in the chat as a small diff, and nothing is written until you apply it (`ga` one, `gA` all of that answer, `gr` rejects one). differ writes the file itself; the diff pane refreshes, and the next question tells the AI which proposals you applied or rejected.
+- Uses the **Claude Code CLI** with your subscription login. No API key. The AI can only read files (`Read`, `Grep`, `Glob`); it cannot edit anything itself.
 - `:DifferTerminal` continues the same session in the real Claude Code UI.
 
 ## Requirements
@@ -65,7 +66,8 @@ lazy.nvim:
 | diff / chat | `gT` / `gL` | continue the Claude Code session that may edit files / show the output of the last Claude Code view again (`q` goes back) |
 | diff | `S` | send the comments as a change request: to the read-only chat, to Claude Code (it asks before every edit), copy as Markdown, or save as a file |
 | chat | `a` | follow-up question |
-| chat | `<CR>` | show the code of the reference under the cursor |
+| chat | `<CR>` | show the code of the reference under the cursor (on a proposed change: its place in the file) |
+| chat | `ga` / `gr` / `gA` | apply / reject the proposed change under the cursor / apply all pending changes of that answer (a failed one can be applied again) |
 | chat | `]]` `[[` | next / previous turn (folds: `za`, `zM`, `zR`) |
 | chat | `T` | continue in the real Claude Code UI |
 | any | `<C-c>` | cancel the running request |
@@ -104,6 +106,7 @@ require("differ").setup({
 - Diffs of files matching `ai.exclude` are not sent.
 - Paths returned by the AI are untrusted: they must resolve (symlinks included) to a file inside the repository, otherwise they are refused.
 - Anything the AI reads or sees (diff text, files) is treated as data by the system prompt, but the tool restriction — not the prompt — is what keeps it read-only.
+- Proposed changes are untrusted too, and are checked again when you apply them: the file must be inside the repository (symlinks included) and not inside `.git` or matching `ai.exclude`; its buffer must have no unsaved changes; the text to replace must occur exactly once in the file as it is now; a new file is only created where none exists. Anything else is refused and shown in the chat.
 - Questions and the diff you ask about are sent to Anthropic through the Claude Code CLI.
 
 ## Development

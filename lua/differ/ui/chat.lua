@@ -1,4 +1,5 @@
 local references = require("differ.ai.references")
+local edits = require("differ.review.edits")
 local syntax = require("differ.ui.syntax")
 
 local M = {}
@@ -31,6 +32,11 @@ function M.setup_highlights()
     DifferCommentLine = "CursorLine",
     DifferExplain = "DiagnosticHint",
     DifferExplainTitle = "DiagnosticInfo",
+    DifferEditTitle = "Title",
+    DifferEditAdd = "DiffAdd",
+    DifferEditDel = "DiffDelete",
+    DifferEditApplied = "DiagnosticOk",
+    DifferEditPending = "DiagnosticWarn",
   }
   for group, link in pairs(links) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
@@ -156,6 +162,7 @@ local TOOL_TITLE = { Read = "Read", Grep = "Search", Glob = "Find" }
 ---@field bars { [1]: integer, [2]: string }[] 0-based row, group: the coloured bar left of each message
 ---@field turns integer[] 1-based lines where a turn (question + answer) starts
 ---@field links DifferChatLink[] clickable code locations
+---@field editmap table<integer, { entry: integer, edit: integer }> 1-based line -> proposed edit shown there
 
 ---@class DifferChatLink
 ---@field row integer 0-based line
@@ -172,7 +179,7 @@ local TOOL_TITLE = { Read = "Read", Grep = "Search", Glob = "Find" }
 function M.render(conv, keys, opts)
   keys = keys or {}
   local width = (opts and opts.width) or 80
-  local r = { lines = {}, marks = {}, bands = {}, refmap = {}, bars = {}, turns = {}, links = {} }
+  local r = { lines = {}, marks = {}, bands = {}, refmap = {}, bars = {}, turns = {}, links = {}, editmap = {} }
   local function push(text)
     r.lines[#r.lines + 1] = text
     return #r.lines - 1
@@ -208,7 +215,7 @@ function M.render(conv, keys, opts)
     return r
   end
 
-  for _, e in ipairs(conv.entries) do
+  for ei, e in ipairs(conv.entries) do
     if e.role == "user" then
       local head = "💻"
       local row = push(head .. (e.label and ("  " .. e.label) or ""))
@@ -333,6 +340,69 @@ function M.render(conv, keys, opts)
       elseif not e.done then
         mark(push("…"), 0, 3, "DifferMeta")
       end
+      if e.edits and #e.edits > 0 then
+        push("")
+        local title = "Proposed changes"
+        local hint = {}
+        for _, k in ipairs({ { keys.apply_edit, "apply" }, { keys.reject_edit, "reject" }, { keys.apply_all_edits, "apply all" } }) do
+          if k[1] then
+            hint[#hint + 1] = k[1] .. " " .. k[2]
+          end
+        end
+        local head = title .. (#hint > 0 and ("  " .. table.concat(hint, " · ")) or "")
+        local hrow = push(head)
+        mark(hrow, 0, #title, "DifferEditTitle")
+        mark(hrow, #title, #head, "DifferMeta")
+        for k, ed in ipairs(e.edits) do
+          local first = #r.lines + 1
+          local loc = ed.file .. (ed.line and (":" .. ed.line) or "")
+          if ed.old == "" then
+            loc = loc .. " (new file)"
+          end
+          local prefix = "✎ "
+          local state = ed.state == "applied" and "✓ applied"
+            or ed.state == "rejected" and "rejected"
+            or ed.state == "failed" and "⚠ failed"
+            or "pending"
+          local text = prefix .. loc .. "  " .. state
+          local row2 = push(text)
+          mark(row2, 0, #prefix, "DifferEditTitle")
+          mark(row2, #prefix, #prefix + #loc, "DifferRef")
+          mark(
+            row2,
+            #prefix + #loc + 2,
+            #text,
+            ed.state == "applied" and "DifferEditApplied"
+              or ed.state == "failed" and "DifferError"
+              or ed.state == "pending" and "DifferEditPending"
+              or "DifferMeta"
+          )
+          if ed.old ~= "" or ed.state == "applied" then
+            r.links[#r.links + 1] = { row = row2, s = 0, e = #text, ref = { file = ed.file, line = ed.line or 1 }, sig = nil }
+          end
+          if ed.description and ed.description ~= "" then
+            local d = "  " .. ed.description:gsub("%s*\n%s*", " ")
+            mark(push(d), 0, #d, "DifferMeta")
+          end
+          if ed.error then
+            local msg = "  ⚠ " .. ed.error:gsub("%s*\n%s*", " ")
+            mark(push(msg), 0, #msg, "DifferError")
+          end
+          if ed.state ~= "rejected" then
+            for _, pl in ipairs(edits.preview(ed)) do
+              local n = push("  " .. pl[1])
+              if pl[2] == "more" then
+                mark(n, 0, #pl[1] + 2, "DifferMeta")
+              else
+                r.bands[#r.bands + 1] = { n, pl[2] == "add" and "DifferEditAdd" or "DifferEditDel" }
+              end
+            end
+          end
+          for line = first, #r.lines do
+            r.editmap[line] = { entry = ei, edit = k }
+          end
+        end
+      end
       if e.references and #e.references > 0 then
         push("")
         mark(push("References"), 0, 10, "DifferMeta")
@@ -428,6 +498,17 @@ M._turns = {}
 
 ---@type table<integer, DifferChatLink[]> buffer -> clickable code locations
 M._links = {}
+
+---@type table<integer, table<integer, { entry: integer, edit: integer }>> buffer -> proposed edit per line
+M._edits = {}
+
+--- The proposed edit shown at a line of the chat buffer.
+---@param buf integer
+---@param lnum integer 1-based
+---@return { entry: integer, edit: integer }?
+function M.edit_at(buf, lnum)
+  return (M._edits[buf] or {})[lnum]
+end
 
 --- The code location at a position of the chat buffer: the token under the cursor, or the only
 --- location on that line.
@@ -540,6 +621,7 @@ function M.apply(buf, win, conv, keys)
   end
   M._turns[buf] = set
   M._links[buf] = r.links
+  M._edits[buf] = r.editmap
   vim.b[buf].differ_turns = r.turns
   for _, m in ipairs(r.marks) do
     vim.api.nvim_buf_set_extmark(buf, M.ns, m[1], m[2], { end_col = m[3], hl_group = m[4], priority = 200 })
