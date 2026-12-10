@@ -15,6 +15,20 @@ function M.within(root, path)
   return path == root or path:sub(1, #root + 1) == root .. "/"
 end
 
+--- Real path with forward slashes (Windows returns backslashes).
+---@param path string
+---@return string?
+function M.realpath(path)
+  local real = vim.uv.fs_realpath(path)
+  return real and vim.fs.normalize(real) or nil
+end
+
+--- True for an absolute path: /x, C:/x or C:\x.
+---@param path string
+local function is_absolute(path)
+  return path:sub(1, 1) == "/" or path:match("^%a:[/\\]") ~= nil
+end
+
 --- Resolve a reference path against the repository root.
 ---@param root string repository root
 ---@param file string path from the reference (relative to the root, or absolute)
@@ -24,12 +38,12 @@ function M.resolve(root, file)
   if type(file) ~= "string" or file == "" or file:find("\0", 1, true) then
     return nil, "invalid"
   end
-  local real_root = vim.uv.fs_realpath(root)
+  local real_root = M.realpath(root)
   if not real_root then
     return nil, "invalid"
   end
-  local candidate = file:sub(1, 1) == "/" and file or (real_root .. "/" .. file)
-  local real = vim.uv.fs_realpath(vim.fs.normalize(candidate))
+  local candidate = is_absolute(file) and file or (real_root .. "/" .. file)
+  local real = M.realpath(vim.fs.normalize(candidate))
   if not real then
     -- A path that only looks like it escapes (../..) is still refused, whether it exists or not.
     local norm = vim.fs.normalize(candidate)
