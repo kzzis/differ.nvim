@@ -198,11 +198,89 @@ describe("ui.files.render", function()
   end)
 
   it("maps lines to indexes", function()
-    assert.is_nil(files_ui.index_at(1, 3))
-    assert.are.equal(1, files_ui.index_at(3, 3))
-    assert.are.equal(3, files_ui.index_at(5, 3))
-    assert.is_nil(files_ui.index_at(6, 3))
-    assert.are.equal(5, files_ui.line_of(3))
+    local _, _, _, map = files_ui.render({ list[1], list[2], list[3] }, { width = 60, icon = icon })
+    assert.is_nil(files_ui.index_at(map, 1))
+    assert.are.equal(1, files_ui.index_at(map, 3))
+    assert.are.equal(3, files_ui.index_at(map, 5))
+    assert.is_nil(files_ui.index_at(map, 6))
+    assert.are.equal(5, files_ui.line_of(map, 3))
+    assert.are.same({ 1, 2, 3 }, map.order)
+  end)
+end)
+
+describe("ui.files.render tree view", function()
+  local function icon()
+    return "I", "Icon"
+  end
+  local function dir_icon()
+    return "D", "DirIcon"
+  end
+  -- sorted by path, as git.changes returns them
+  local list = {
+    { path = "README.md", status = "M", added = 1, deleted = 0, binary = false },
+    { path = "lua/differ/git/diff.lua", status = "M", added = 1, deleted = 0, binary = false },
+    { path = "lua/differ/ui/files.lua", status = "M", added = 1, deleted = 0, binary = false },
+    { path = "lua/differ/ui/tree.lua", status = "A", untracked = true, added = 1, deleted = 0, binary = false },
+    { path = "tests/files_spec.lua", status = "D", added = 0, deleted = 1, binary = false },
+  }
+  local opts = { width = 60, view = "tree", icon = icon, dir_icon = dir_icon }
+
+  it("groups files under their directories, directories first, indented by depth", function()
+    local l = files_ui.render(list, opts)
+    assert.are.same({
+      "Changes (5)",
+      "",
+      "D lua/differ/", -- lua/ only holds differ/: folded into one line
+      "  D git/",
+      "    I diff.lua",
+      "  D ui/",
+      "    I files.lua",
+      "    I tree.lua",
+      "D tests/",
+      "  I files_spec.lua",
+      "I README.md",
+    }, l)
+  end)
+
+  it("maps rows to files and keeps the display order for file motions", function()
+    local _, _, virts, map = files_ui.render(list, opts)
+    assert.are.same({ 2, 3, 4, 5, 1 }, map.order)
+    assert.is_nil(files_ui.index_at(map, 3)) -- a directory line
+    assert.are.equal(2, files_ui.index_at(map, 5))
+    assert.are.equal(1, files_ui.index_at(map, 11))
+    assert.are.equal(11, files_ui.line_of(map, 1))
+    assert.are.equal(8, files_ui.line_of(map, 4))
+    -- the status stays on the file rows, right-aligned
+    assert.are.same({ 4, "M", "Changed" }, virts[1])
+    assert.are.same({ 7, "??", "DiagnosticInfo" }, virts[3])
+    assert.are.same({ 10, "M", "Changed" }, virts[5])
+  end)
+
+  it("highlights directory names and icons after the indent", function()
+    local _, marks = files_ui.render(list, opts)
+    local by_row = {}
+    for _, m in ipairs(marks) do
+      by_row[m[1]] = by_row[m[1]] or {}
+      table.insert(by_row[m[1]], m)
+    end
+    assert.are.same({ { 3, 2, 3, "DirIcon" }, { 3, 4, #"  D git/", "DifferDir" } }, by_row[3])
+    assert.are.same({ { 4, 4, 5, "Icon" } }, by_row[4]) -- file icon after 4 spaces of indent, no dir tail
+  end)
+
+  it("shortens long directory names and works without icons", function()
+    local deep = { { path = "averyveryverylongdirectoryname/x.lua", status = "M", added = 1, deleted = 0, binary = false } }
+    local l = files_ui.render(deep, { width = 20, view = "tree", icon = function() end, dir_icon = function() end })
+    assert.are.equal("averyveryverylongd…", l[3])
+    assert.is_true(vim.fn.strdisplaywidth(l[3]) <= 19)
+    assert.are.equal("  x.lua", l[4])
+  end)
+
+  it("shows the old name of a renamed file", function()
+    local l = files_ui.render(
+      { { path = "n/new.lua", old_path = "o/old.lua", status = "R", added = 0, deleted = 0, binary = false } },
+      opts
+    )
+    assert.are.equal("  I new.lua ← old.lua", l[4])
   end)
 end)
 

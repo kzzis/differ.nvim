@@ -36,6 +36,12 @@ COMMANDS                                                *differ-commands*
 :DifferBack           Return from a shown source to the diff.
 :DifferToggleChat     Show or hide the conversation pane (`toggle_chat` key).
 :DifferToggleFiles    Show or hide the changed files pane (`toggle_files` key).
+:DifferFilesView [list|tree]
+                        Show the changed files as a list (one row per file
+                        with its directory) or as a tree (grouped under their
+                        directories). Without an argument, switch (`files_view`
+                        key). The choice is kept for the next :Differ while
+                        Neovim runs.
 :DifferNextHunk       Move to the next hunk.
 :DifferPrevHunk       Move to the previous hunk.
 
@@ -46,7 +52,9 @@ All keys are buffer-local and can be changed or disabled (false) in
 `setup({ keys = { ... } })`.
 
   next_hunk `]c`   prev_hunk `[c`    Hunk motion; accepts a count.
-  next_file `]f`   prev_file `[f`    File motion.
+  next_file `]f`   prev_file `[f`    File motion, in the order on screen.
+  files_view `t`                     Files: switch between the list and the
+                                     tree view.
   refresh `R`      close `q`         Refresh, close.
   open `<CR>`                        Files: focus the diff. Diff: open the
                                      source at the line (a deleted line shows
@@ -87,7 +95,8 @@ CONFIGURATION                                           *differ-config*
            exclude = { ".env", "*.pem" },
            claude = { cmd = "claude", model = nil, timeout_ms = 300000 } },
     git = { base = nil, include_untracked = true },
-    ui = { files_width = 38, chat_width = 50, syntax = true, word_diff = true },
+    ui = { files_width = 38, files_view = "list", -- or "tree"
+           chat_width = 50, syntax = true, word_diff = true },
     review = { auto_refresh = true, refresh_debounce_ms = 300,
                follow_references = true },
   })

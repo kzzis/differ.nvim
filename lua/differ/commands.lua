@@ -20,6 +20,15 @@ function M.register()
   cmd("DifferToggleFiles", function()
     session().toggle_files()
   end, { desc = "Show/hide the changed files pane" })
+  cmd("DifferFilesView", function(o)
+    session().files_view(o.fargs[1])
+  end, {
+    nargs = "?",
+    complete = function()
+      return { "list", "tree" }
+    end,
+    desc = "Show the changed files as a list or a tree (no argument: switch)",
+  })
   cmd("DifferExplain", function(o)
     session().explain(o.args ~= "" and o.args or nil, o.range > 0 and { o.line1, o.line2 } or nil)
   end, { nargs = "*", range = true, desc = "Explain why the hunk under the cursor was implemented this way (note under the hunk)" })

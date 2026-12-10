@@ -35,6 +35,8 @@ local M = {}
 ---@field skip_release boolean? the next button release ends a double click
 ---@field chat_width integer? width the chat was rendered for
 ---@field files_width integer? width the file list was rendered for
+---@field files_view "list"|"tree" layout of the file list
+---@field files_map DifferFilesMap? where each file is shown in the file list
 ---@field spinner uv.uv_timer_t?
 ---@field pending DifferContext? what the next question is about (set by `a`)
 ---@field view { wo: table, map_buf: integer?, map_lhs: string[]? }? set while the centre pane shows a source instead of the diff
@@ -44,6 +46,9 @@ local M = {}
 local S
 local opening = false
 local augroup = vim.api.nvim_create_augroup("differ", { clear = true })
+-- the file list view chosen with `t`, kept for the next :Differ while Neovim runs
+---@type "list"|"tree"?
+local last_files_view
 
 local function notify(msg, level)
   vim.notify("[differ] " .. msg, level or vim.log.levels.INFO)
@@ -71,7 +76,21 @@ local function render_files()
   local win = S.layout.wins.files
   local width = win_ok(win) and vim.api.nvim_win_get_width(win) or config.options.ui.files_width
   S.files_width = width
-  files_ui.apply(S.layout.bufs.files, files_ui.render(S.files, { width = width }))
+  local lines, marks, virts, map = files_ui.render(S.files, { width = width, view = S.files_view })
+  S.files_map = map
+  files_ui.apply(S.layout.bufs.files, lines, marks, virts)
+end
+
+--- Buffer line of a file in the file list (1 when it is not shown).
+---@param idx integer
+local function file_line(idx)
+  return files_ui.line_of(S.files_map, idx) or 1
+end
+
+--- File shown on a line of the file list, or nil (title, directory).
+---@param lnum integer
+local function file_at(lnum)
+  return files_ui.index_at(S.files_map, lnum)
 end
 
 local function render_diff()
@@ -152,16 +171,42 @@ function M.select(idx)
   S.selected = math.max(1, math.min(idx, #S.files))
   render_diff()
   if win_ok(S.layout.wins.files) then
-    vim.api.nvim_win_set_cursor(S.layout.wins.files, { files_ui.line_of(S.selected), 0 })
+    vim.api.nvim_win_set_cursor(S.layout.wins.files, { file_line(S.selected), 0 })
   end
   if win_ok(S.layout.wins.diff) then
     vim.api.nvim_win_set_cursor(S.layout.wins.diff, { 1, 0 })
   end
 end
 
+--- Move `dir` files forward or back, in the order the file list shows them.
+---@param dir integer
 function M.step_file(dir)
-  if S then
-    M.select(S.selected + dir)
+  if not S or #S.files == 0 then
+    return
+  end
+  local order = S.files_map and S.files_map.order or {}
+  for pos, idx in ipairs(order) do
+    if idx == S.selected then
+      return M.select(order[math.max(1, math.min(pos + dir, #order))])
+    end
+  end
+  M.select(S.selected + dir)
+end
+
+--- Switch the file list between the list and the tree view.
+---@param view "list"|"tree"|nil nil toggles
+function M.files_view(view)
+  if not S then
+    return
+  end
+  if view ~= nil and view ~= "list" and view ~= "tree" then
+    return notify("Unknown view: " .. tostring(view) .. ' (use "list" or "tree")', vim.log.levels.WARN)
+  end
+  S.files_view = view or (S.files_view == "tree" and "list" or "tree")
+  last_files_view = S.files_view
+  render_files()
+  if win_ok(S.layout.wins.files) and S.selected and #S.files > 0 then
+    pcall(vim.api.nvim_win_set_cursor, S.layout.wins.files, { file_line(S.selected), 0 })
   end
 end
 
@@ -214,7 +259,7 @@ end
 
 local function on_files_open()
   local lnum = vim.api.nvim_win_get_cursor(0)[1]
-  local idx = files_ui.index_at(lnum, #S.files)
+  local idx = file_at(lnum)
   if idx then
     M.select(idx)
     if win_ok(S.layout.wins.diff) then
@@ -258,7 +303,7 @@ function M.toggle_files()
     render_files()
     local win = S.layout.wins.files
     if S.selected and #S.files > 0 then
-      pcall(vim.api.nvim_win_set_cursor, win, { files_ui.line_of(S.selected), 0 })
+      pcall(vim.api.nvim_win_set_cursor, win, { file_line(S.selected), 0 })
     end
   end
   M.update_bar()
@@ -308,7 +353,7 @@ function M.click_files(double)
   end
   S.skip_release = double or nil
   vim.api.nvim_set_current_win(m.win)
-  local idx = files_ui.index_at(m.line, #S.files)
+  local idx = file_at(m.line)
   if not idx then
     return
   end
@@ -387,6 +432,7 @@ local function setup_keymaps()
     end, { buffer = b.diff, nowait = true, silent = true, desc = "differ: comment on the selected lines" })
   end
   map(b.files, "open", on_files_open, "show diff")
+  map(b.files, "files_view", function() M.files_view() end, "switch list / tree view")
   map(b.diff, "open", M.open_source, "jump to source")
   for _, buf in ipairs({ b.files, b.diff }) do
     map(buf, "next_hunk", function()
@@ -407,7 +453,7 @@ local function setup_keymaps()
     group = augroup,
     buffer = b.files,
     callback = function()
-      local idx = S and files_ui.index_at(vim.api.nvim_win_get_cursor(0)[1], #S.files)
+      local idx = S and file_at(vim.api.nvim_win_get_cursor(0)[1])
       if idx and idx ~= S.selected then
         M.select(idx)
       end
@@ -1296,7 +1342,7 @@ function M.show_source(ref, sig, opts)
         vim.api.nvim_set_current_win(win)
       end
       if win_ok(s.layout.wins.files) then
-        pcall(vim.api.nvim_win_set_cursor, s.layout.wins.files, { files_ui.line_of(change_idx), 0 })
+        pcall(vim.api.nvim_win_set_cursor, s.layout.wins.files, { file_line(change_idx), 0 })
       end
       flash_rows(s.layout.bufs.diff, row, diff_ui.row_for(s.rendered, end_line or line, ref.side) or row)
       return
@@ -1584,6 +1630,7 @@ function M.open()
       root = changes.root,
       base = changes.base,
       files = changes.files,
+      files_view = last_files_view or (cfg.ui.files_view == "tree" and "tree" or "list"),
       selected = 1,
       rendered = diff_ui.render(nil),
       refreshing = false,
@@ -1626,7 +1673,7 @@ function M.open()
     render_chat()
     M.update_input_bar()
     render_files()
-    M.select(1)
+    M.select(S.files_map.order[1] or 1) -- the first file on screen
     if cfg.review.auto_refresh then
       vim.api.nvim_create_autocmd({ "FocusGained", "BufWritePost" }, {
         group = augroup,
@@ -1699,7 +1746,7 @@ function M.refresh()
     render_files()
     render_diff()
     if win_ok(s.layout.wins.files) and #s.files > 0 then
-      vim.api.nvim_win_set_cursor(s.layout.wins.files, { files_ui.line_of(idx), 0 })
+      vim.api.nvim_win_set_cursor(s.layout.wins.files, { file_line(idx), 0 })
     end
     local same = s.files[idx] and s.files[idx].path == old_path
     if win_ok(diff_win) and not s.view then
