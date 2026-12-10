@@ -52,6 +52,8 @@ lazy.nvim:
 | any | `q` | close |
 | files | `<CR>` | focus the diff |
 | files | `t` | switch between the list and the tree view (`:DifferFilesView [list\|tree]`) |
+| files (tree) | `<CR>` / click on a directory, `za` | open / close the directory (`za` on a file closes its directory) |
+| files (tree) | `zM` / `zR` | close / open all directories |
 | diff | `<CR>` | open the source at this line (deleted line: previous version) |
 | diff | `a` / visual `a` | ask about the hunk / the selected lines |
 | files | `a` | ask about the file |
@@ -73,7 +75,7 @@ lazy.nvim:
 Mouse: click a file to select it (double click: go to its diff), click a code location or a file in the chat to open it in the centre pane, click `Files` / `Chat` in the centre pane's top bar to show or hide those panes.
 
 Move between panes with your usual window keys (`<C-w>h/j/k/l`, AstroNvim's `<C-h/j/k/l>`).
-The file list has two views: `list` (one row per file with its directory, the default) and `tree` (files grouped under their directories, directories first; a directory holding only one subdirectory shares its line, as in `src/app/`). `]f` / `[f` follow the order on screen. The view you pick is kept for the next `:Differ` while Neovim runs; set the starting one with `ui.files_view`.
+The file list has two views: `list` (one row per file with its directory, the default) and `tree` (files grouped under their directories, directories first; a directory holding only one subdirectory shares its line, as in `src/app/`). `]f` / `[f` follow the order on screen. In the tree, directories can be closed (`▸`, with the number of files they hold at the right edge) and opened again (`▾`); `]f` / `[f` skip the files of a closed directory, and a file that has to be shown (a reference, for example) opens its directories. The view you pick and the closed directories of each repository are kept for the next `:Differ` while Neovim runs; set the starting view with `ui.files_view`.
 
 Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
 

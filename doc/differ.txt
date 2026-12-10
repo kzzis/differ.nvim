@@ -55,6 +55,17 @@ All keys are buffer-local and can be changed or disabled (false) in
   next_file `]f`   prev_file `[f`    File motion, in the order on screen.
   files_view `t`                     Files: switch between the list and the
                                      tree view.
+  toggle_dir `za`                    Files, tree view: open / close the
+                                     directory (on a file: close its
+                                     directory). `<CR>` or a click on a
+                                     directory row does the same.
+  close_dirs `zM`  open_dirs `zR`    Files, tree view: close / open all
+                                     directories.
+
+In the tree view a closed directory (`▸`) shows how many files it holds;
+]f / [f skip its files, and a file that has to be shown (a reference, for
+example) opens its directories. The closed directories of each repository
+are kept for the next :Differ while Neovim runs.
   refresh `R`      close `q`         Refresh, close.
   open `<CR>`                        Files: focus the diff. Diff: open the
                                      source at the line (a deleted line shows

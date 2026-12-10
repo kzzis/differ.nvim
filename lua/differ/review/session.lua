@@ -37,6 +37,7 @@ local M = {}
 ---@field files_width integer? width the file list was rendered for
 ---@field files_view "list"|"tree" layout of the file list
 ---@field files_map DifferFilesMap? where each file is shown in the file list
+---@field collapsed table<string, boolean> tree view: closed directories (shared with `closed_dirs[root]`)
 ---@field spinner uv.uv_timer_t?
 ---@field pending DifferContext? what the next question is about (set by `a`)
 ---@field view { wo: table, map_buf: integer?, map_lhs: string[]? }? set while the centre pane shows a source instead of the diff
@@ -49,6 +50,9 @@ local augroup = vim.api.nvim_create_augroup("differ", { clear = true })
 -- the file list view chosen with `t`, kept for the next :Differ while Neovim runs
 ---@type "list"|"tree"?
 local last_files_view
+-- closed directories of the tree view per repository root, kept the same way
+---@type table<string, table<string, boolean>>
+local closed_dirs = {}
 
 local function notify(msg, level)
   vim.notify("[differ] " .. msg, level or vim.log.levels.INFO)
@@ -76,9 +80,26 @@ local function render_files()
   local win = S.layout.wins.files
   local width = win_ok(win) and vim.api.nvim_win_get_width(win) or config.options.ui.files_width
   S.files_width = width
-  local lines, marks, virts, map = files_ui.render(S.files, { width = width, view = S.files_view })
+  local lines, marks, virts, map =
+    files_ui.render(S.files, { width = width, view = S.files_view, collapsed = S.collapsed })
   S.files_map = map
   files_ui.apply(S.layout.bufs.files, lines, marks, virts)
+end
+
+--- Open the closed directories that hide a file (tree view). Returns true when one was opened.
+---@param idx integer
+local function reveal(idx)
+  local f = S.files[idx]
+  if not (f and S.files_map and S.files_map.hidden and S.files_map.hidden[idx]) then
+    return false
+  end
+  for path in pairs(S.collapsed) do
+    if vim.startswith(f.path, path .. "/") then
+      S.collapsed[path] = nil
+    end
+  end
+  render_files()
+  return true
 end
 
 --- Buffer line of a file in the file list (1 when it is not shown).
@@ -169,6 +190,7 @@ function M.select(idx)
   end
   M.back()
   S.selected = math.max(1, math.min(idx, #S.files))
+  reveal(S.selected) -- e.g. a reference to a file inside a closed directory
   render_diff()
   if win_ok(S.layout.wins.files) then
     vim.api.nvim_win_set_cursor(S.layout.wins.files, { file_line(S.selected), 0 })
@@ -179,18 +201,109 @@ function M.select(idx)
 end
 
 --- Move `dir` files forward or back, in the order the file list shows them.
+--- Files inside closed directories are skipped.
 ---@param dir integer
 function M.step_file(dir)
   if not S or #S.files == 0 then
     return
   end
-  local order = S.files_map and S.files_map.order or {}
+  local order = S.files_map and S.files_map.order
+  if not order then
+    return M.select(S.selected + dir)
+  end
+  if #order == 0 then
+    return
+  end
   for pos, idx in ipairs(order) do
     if idx == S.selected then
       return M.select(order[math.max(1, math.min(pos + dir, #order))])
     end
   end
-  M.select(S.selected + dir)
+  -- the selected file is hidden in a closed directory: count from that directory's row
+  local line = file_line(S.selected)
+  local first
+  if dir > 0 then
+    for pos, idx in ipairs(order) do
+      if file_line(idx) > line then
+        first = pos
+        break
+      end
+    end
+    if first then
+      M.select(order[math.min(first + dir - 1, #order)])
+    end
+  else
+    for pos = #order, 1, -1 do
+      if file_line(order[pos]) < line then
+        first = pos
+        break
+      end
+    end
+    if first then
+      M.select(order[math.max(first + dir + 1, 1)])
+    end
+  end
+end
+
+--- Open or close a directory of the tree view.
+--- `target`: a directory path; nil uses the row under the cursor in the file list (a file row:
+--- its directory, which is then closed).
+---@param target string?
+---@param open boolean? true opens, false closes, nil switches
+function M.toggle_dir(target, open)
+  if not S or not S.files_map then
+    return
+  end
+  if S.files_view ~= "tree" then
+    return notify("Directories can be opened and closed in the tree view (" .. (config.options.keys.files_view or ":DifferFilesView tree") .. ")")
+  end
+  local win = S.layout.wins.files
+  if not target then
+    local lnum = win_ok(win) and vim.api.nvim_win_get_cursor(win)[1] or 0
+    target = files_ui.dir_at(S.files_map, lnum)
+    if not target then
+      local idx = file_at(lnum)
+      target = idx and S.files_map.parent[idx]
+      if not target then
+        return
+      end
+      open = false -- on a file: close the directory it is in
+    end
+  end
+  if open == nil then
+    open = S.collapsed[target] == true
+  end
+  S.collapsed[target] = (not open) or nil
+  render_files()
+  if win_ok(win) then
+    local line = S.files_map.dir_lines[target]
+    pcall(vim.api.nvim_win_set_cursor, win, { line or file_line(S.selected), 0 })
+  end
+end
+
+--- Close every directory of the tree view (`open = false`, like zM), or open them all (`open = true`, like zR).
+---@param open boolean
+function M.toggle_all_dirs(open)
+  if not S or not S.files_map then
+    return
+  end
+  if S.files_view ~= "tree" then
+    return notify("Directories can be opened and closed in the tree view (" .. (config.options.keys.files_view or ":DifferFilesView tree") .. ")")
+  end
+  for k in pairs(S.collapsed) do
+    S.collapsed[k] = nil
+  end
+  if not open then
+    -- nested ones too, so that opening a directory shows its subdirectories closed (as zM does with folds)
+    for _, path in ipairs(S.files_map.all_dirs) do
+      S.collapsed[path] = true
+    end
+  end
+  render_files()
+  local win = S.layout.wins.files
+  if win_ok(win) then
+    pcall(vim.api.nvim_win_set_cursor, win, { file_line(S.selected), 0 })
+  end
 end
 
 --- Switch the file list between the list and the tree view.
@@ -259,6 +372,10 @@ end
 
 local function on_files_open()
   local lnum = vim.api.nvim_win_get_cursor(0)[1]
+  local dir = files_ui.dir_at(S.files_map, lnum)
+  if dir then
+    return M.toggle_dir(dir)
+  end
   local idx = file_at(lnum)
   if idx then
     M.select(idx)
@@ -341,6 +458,7 @@ local function mouse()
 end
 
 --- Click in the file list: select that file (a double click also moves into the diff).
+--- A click on a directory row of the tree view opens or closes it.
 ---@param double boolean?
 function M.click_files(double)
   local m = S and mouse()
@@ -353,6 +471,14 @@ function M.click_files(double)
   end
   S.skip_release = double or nil
   vim.api.nvim_set_current_win(m.win)
+  local dir = files_ui.dir_at(S.files_map, m.line)
+  if dir then
+    -- the first click of a double click already switched it: the second one does nothing
+    if not double then
+      M.toggle_dir(dir)
+    end
+    return
+  end
   local idx = file_at(m.line)
   if not idx then
     return
@@ -433,6 +559,9 @@ local function setup_keymaps()
   end
   map(b.files, "open", on_files_open, "show diff")
   map(b.files, "files_view", function() M.files_view() end, "switch list / tree view")
+  map(b.files, "toggle_dir", function() M.toggle_dir() end, "open / close the directory")
+  map(b.files, "close_dirs", function() M.toggle_all_dirs(false) end, "close all directories")
+  map(b.files, "open_dirs", function() M.toggle_all_dirs(true) end, "open all directories")
   map(b.diff, "open", M.open_source, "jump to source")
   for _, buf in ipairs({ b.files, b.diff }) do
     map(buf, "next_hunk", function()
@@ -1631,6 +1760,10 @@ function M.open()
       base = changes.base,
       files = changes.files,
       files_view = last_files_view or (cfg.ui.files_view == "tree" and "tree" or "list"),
+      collapsed = (function()
+        closed_dirs[changes.root] = closed_dirs[changes.root] or {}
+        return closed_dirs[changes.root]
+      end)(),
       selected = 1,
       rendered = diff_ui.render(nil),
       refreshing = false,

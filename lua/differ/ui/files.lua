@@ -76,12 +76,18 @@ end
 ---@field view "list"|"tree"? layout of the list (default "list")
 ---@field icon fun(name: string): string?, string? icon provider (default: M.default_icon)
 ---@field dir_icon fun(name: string): string?, string? directory icon provider for the tree (default: M.default_dir_icon)
+---@field collapsed table<string, boolean>? tree view: directories (repository-relative paths) shown closed
 
 --- Where each file ended up on screen.
 ---@class DifferFilesMap
 ---@field rows table<integer, integer> 1-based buffer line -> file index (directory and title lines are absent)
----@field lines table<integer, integer> file index -> 1-based buffer line
----@field order integer[] file indexes in display order (what ]f / [f follow)
+---@field lines table<integer, integer> file index -> 1-based buffer line (a hidden file: the line of the closed directory)
+---@field order integer[] file indexes in display order (what ]f / [f follow; hidden files are left out)
+---@field dirs table<integer, string> tree view: 1-based buffer line -> directory path
+---@field dir_lines table<string, integer> tree view: directory path -> 1-based buffer line (shown directories only)
+---@field parent table<integer, string> tree view: file index -> path of the directory row it is listed under
+---@field hidden table<integer, string> tree view: file index -> the closed directory that hides it
+---@field all_dirs string[] tree view: every directory row, shown or not (for "close all")
 
 --- One file row: `<indent><icon> <name>[ <dir/>][ ← old]`, fitted to the width.
 ---@param f DifferChange
@@ -168,6 +174,8 @@ end
 --- "list": one row per file, `<icon> <name> <dir/>`, in the order of `files`.
 --- "tree": directories first, then the files of each directory, indented by depth. A directory
 --- whose only content is one subdirectory is shown on one line with it (`src/app/`).
+--- Directory rows start with `▾` (open) or `▸` (closed, listed in `opts.collapsed`); a closed one
+--- hides everything under it and shows how many files it holds at the right edge.
 ---
 --- The status (`??`, `M`, ...) is returned separately and shown right-aligned as virtual text.
 --- Long names and directories are shortened to fit the width.
@@ -184,7 +192,7 @@ function M.render(files, opts)
   local lines = { string.format("Changes (%d)", #files), "" }
   local marks = { { 0, 0, #lines[1], "Title" } }
   local virts = {}
-  local map = { rows = {}, lines = {}, order = {} }
+  local map = { rows = {}, lines = {}, order = {}, dirs = {}, dir_lines = {}, parent = {}, hidden = {}, all_dirs = {} }
 
   local function add_file(i, indent, with_dir)
     local row = #lines
@@ -204,9 +212,25 @@ function M.render(files, opts)
   end
 
   local dir_icon_of = opts.dir_icon or M.default_dir_icon
+  local collapsed = opts.collapsed or {}
+
+  --- Number of files under a node.
+  ---@param node DifferFilesNode
+  local function count(node)
+    local n = #node.files
+    for _, c in pairs(node.dirs) do
+      n = n + count(c)
+    end
+    return n
+  end
+
+  --- Emit the rows of a directory's content. `hidden_by` is set inside a closed directory:
+  --- nothing is shown there, the files only remember which directory hides them.
   ---@param node DifferFilesNode
   ---@param depth integer
-  local function walk(node, depth)
+  ---@param base string path of this directory ("" for the root)
+  ---@param hidden_by string? the closed directory that hides this one
+  local function walk(node, depth, base, hidden_by)
     local indent = string.rep("  ", depth)
     for _, name in ipairs(dir_names(node)) do
       local child, label = node.dirs[name], name
@@ -215,23 +239,53 @@ function M.render(files, opts)
         local only = next(child.dirs)
         label, child = label .. "/" .. only, child.dirs[only]
       end
-      local row = #lines
-      local icon, icon_hl = dir_icon_of(label)
-      local prefix = indent .. (icon and (icon .. " ") or "")
-      local text = M.truncate(label .. "/", math.max(width - 1 - dw(prefix), 1))
-      lines[#lines + 1] = prefix .. text
-      if icon and icon_hl then
-        marks[#marks + 1] = { row, #indent, #indent + #icon, icon_hl }
+      local path = base == "" and label or (base .. "/" .. label)
+      map.all_dirs[#map.all_dirs + 1] = path
+      local closed = collapsed[path] == true
+      if not hidden_by then
+        local row = #lines
+        local chevron = closed and "▸ " or "▾ "
+        local icon, icon_hl = dir_icon_of(label)
+        local head = indent .. chevron
+        local prefix = head .. (icon and (icon .. " ") or "")
+        local hint = closed and ("(" .. count(child) .. ")") or nil
+        local room = width - 1 - dw(prefix) - (hint and dw(hint) + 1 or 0)
+        local text = M.truncate(label .. "/", math.max(room, 1))
+        lines[#lines + 1] = prefix .. text
+        marks[#marks + 1] = { row, #indent, #head, "DifferMeta" }
+        if icon and icon_hl then
+          marks[#marks + 1] = { row, #head, #head + #icon, icon_hl }
+        end
+        marks[#marks + 1] = { row, #prefix, #prefix + #text, "DifferDir" }
+        if hint then
+          virts[#virts + 1] = { row, hint, "DifferMeta" }
+        end
+        map.dirs[row + 1], map.dir_lines[path] = path, row + 1
       end
-      marks[#marks + 1] = { row, #prefix, #prefix + #text, "DifferDir" }
-      walk(child, depth + 1)
+      walk(child, depth + 1, path, hidden_by or (closed and path or nil))
     end
     for _, i in ipairs(node.files) do
-      add_file(i, indent, false)
+      if hidden_by then
+        map.hidden[i], map.lines[i] = hidden_by, map.dir_lines[hidden_by]
+      else
+        -- two more columns than the directories, so that file icons line up with directory icons
+        add_file(i, indent .. "  ", false)
+        if base ~= "" then
+          map.parent[i] = base
+        end
+      end
     end
   end
-  walk(build_tree(files), 0)
+  walk(build_tree(files), 0, "", nil)
   return lines, marks, virts, map
+end
+
+--- Directory shown on a buffer line (tree view), or nil.
+---@param map DifferFilesMap
+---@param lnum integer 1-based
+---@return string?
+function M.dir_at(map, lnum)
+  return map and map.dirs and map.dirs[lnum]
 end
 
 --- Index of the file shown on a buffer line, or nil for the title and directory lines.

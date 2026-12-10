@@ -230,15 +230,15 @@ describe("ui.files.render tree view", function()
     assert.are.same({
       "Changes (5)",
       "",
-      "D lua/differ/", -- lua/ only holds differ/: folded into one line
-      "  D git/",
-      "    I diff.lua",
-      "  D ui/",
-      "    I files.lua",
-      "    I tree.lua",
-      "D tests/",
-      "  I files_spec.lua",
-      "I README.md",
+      "▾ D lua/differ/", -- lua/ only holds differ/: folded into one line
+      "  ▾ D git/",
+      "      I diff.lua", -- file icons line up with the directory icons of the same depth
+      "  ▾ D ui/",
+      "      I files.lua",
+      "      I tree.lua",
+      "▾ D tests/",
+      "    I files_spec.lua",
+      "  I README.md",
     }, l)
   end)
 
@@ -263,16 +263,21 @@ describe("ui.files.render tree view", function()
       by_row[m[1]] = by_row[m[1]] or {}
       table.insert(by_row[m[1]], m)
     end
-    assert.are.same({ { 3, 2, 3, "DirIcon" }, { 3, 4, #"  D git/", "DifferDir" } }, by_row[3])
-    assert.are.same({ { 4, 4, 5, "Icon" } }, by_row[4]) -- file icon after 4 spaces of indent, no dir tail
+    local head = #"  ▾ "
+    assert.are.same({
+      { 3, 2, head, "DifferMeta" }, -- the open / closed marker
+      { 3, head, head + 1, "DirIcon" },
+      { 3, head + 2, #"  ▾ D git/", "DifferDir" },
+    }, by_row[3])
+    assert.are.same({ { 4, 6, 7, "Icon" } }, by_row[4]) -- file icon after 6 spaces of indent, no dir tail
   end)
 
   it("shortens long directory names and works without icons", function()
     local deep = { { path = "averyveryverylongdirectoryname/x.lua", status = "M", added = 1, deleted = 0, binary = false } }
     local l = files_ui.render(deep, { width = 20, view = "tree", icon = function() end, dir_icon = function() end })
-    assert.are.equal("averyveryverylongd…", l[3])
+    assert.are.equal("▾ averyveryverylon…", l[3])
     assert.is_true(vim.fn.strdisplaywidth(l[3]) <= 19)
-    assert.are.equal("  x.lua", l[4])
+    assert.are.equal("    x.lua", l[4])
   end)
 
   it("shows the old name of a renamed file", function()
@@ -280,7 +285,56 @@ describe("ui.files.render tree view", function()
       { { path = "n/new.lua", old_path = "o/old.lua", status = "R", added = 0, deleted = 0, binary = false } },
       opts
     )
-    assert.are.equal("  I new.lua ← old.lua", l[4])
+    assert.are.equal("    I new.lua ← old.lua", l[4])
+  end)
+
+  it("hides the content of a closed directory and shows how many files it holds", function()
+    local o = vim.tbl_extend("force", opts, { collapsed = { ["lua/differ/ui"] = true } })
+    local l, _, virts, map = files_ui.render(list, o)
+    assert.are.same({
+      "Changes (5)",
+      "",
+      "▾ D lua/differ/",
+      "  ▾ D git/",
+      "      I diff.lua",
+      "  ▸ D ui/",
+      "▾ D tests/",
+      "    I files_spec.lua",
+      "  I README.md",
+    }, l)
+    assert.are.same({ 2, 5, 1 }, map.order) -- ]f / [f skip the hidden files
+    assert.are.equal("lua/differ/ui", map.hidden[3])
+    assert.are.equal("lua/differ/ui", map.hidden[4])
+    assert.are.equal(6, files_ui.line_of(map, 3)) -- a hidden file points at its closed directory
+    assert.is_nil(files_ui.index_at(map, 6))
+    assert.are.equal("lua/differ/ui", files_ui.dir_at(map, 6))
+    assert.are.equal("lua/differ", files_ui.dir_at(map, 3))
+    assert.are.equal("lua/differ/git", map.parent[2])
+    assert.is_nil(map.parent[1]) -- a file at the root
+    local count
+    for _, v in ipairs(virts) do
+      if v[1] == 5 then
+        count = v
+      end
+    end
+    assert.are.same({ 5, "(2)", "DifferMeta" }, count)
+  end)
+
+  it("a closed directory hides its subdirectories, which keep their own state", function()
+    local o = vim.tbl_extend("force", opts, { collapsed = { ["lua/differ"] = true, ["lua/differ/ui"] = true } })
+    local l, _, _, map = files_ui.render(list, o)
+    assert.are.same({ "Changes (5)", "", "▸ D lua/differ/", "▾ D tests/", "    I files_spec.lua", "  I README.md" }, l)
+    assert.are.equal("lua/differ", map.hidden[2])
+    assert.are.equal("lua/differ", map.hidden[3]) -- the outermost closed directory
+    assert.are.equal(3, files_ui.line_of(map, 4))
+    assert.is_nil(map.dir_lines["lua/differ/ui"])
+    -- every directory is known, shown or not (for "close all")
+    assert.are.same({ "lua/differ", "lua/differ/git", "lua/differ/ui", "tests" }, map.all_dirs)
+  end)
+
+  it("list view has no directory rows", function()
+    local _, _, _, map = files_ui.render(list, { width = 60, icon = icon })
+    assert.is_nil(files_ui.dir_at(map, 3))
   end)
 end)
 
