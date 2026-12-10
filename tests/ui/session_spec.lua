@@ -131,7 +131,7 @@ describe("review session (headless UI)", function()
     session.select(2) -- c.lua
     vim.api.nvim_set_current_win(win)
     vim.fn.feedkeys("t", "xt")
-    assert.are.same({ "Changes (3)", "", "sub/", "  d.lua", "a.lua", "c.lua" }, buf_lines(S.layout.bufs.files))
+    assert.are.same({ "Changes (3)", "", "▾ sub/", "    d.lua", "  a.lua", "  c.lua" }, buf_lines(S.layout.bufs.files))
     assert.are.equal(2, S.selected) -- the selection survives the switch
     assert.are.equal(6, vim.api.nvim_win_get_cursor(win)[1])
 
@@ -156,12 +156,86 @@ describe("review session (headless UI)", function()
       return session.get() ~= nil
     end)
     S = session.get()
-    assert.are.equal("sub/", buf_lines(S.layout.bufs.files)[3])
+    assert.are.equal("▾ sub/", buf_lines(S.layout.bufs.files)[3])
     assert.are.equal(3, S.selected) -- the first file on screen
     session.files_view("list")
     assert.are.equal("a.lua", buf_lines(S.layout.bufs.files)[3])
     assert.are.equal(3, S.selected)
     assert.are.equal(5, vim.api.nvim_win_get_cursor(S.layout.wins.files)[1])
+  end)
+
+  it("opens and closes directories of the tree view", function()
+    h.write(dir, "sub/d.lua", "d\n")
+    h.write(dir, "sub/e.lua", "e\n")
+    h.git(dir, "add", "sub")
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    local win = S.layout.wins.files
+    local function lines()
+      return buf_lines(S.layout.bufs.files)
+    end
+    session.files_view("tree")
+    assert.are.same({ "Changes (4)", "", "▾ sub/", "    d.lua", "    e.lua", "  a.lua", "  c.lua" }, lines())
+
+    -- za on a file closes its directory; the cursor goes to the directory row and the diff stays
+    vim.api.nvim_set_current_win(win)
+    session.select(3) -- sub/d.lua
+    vim.fn.feedkeys("za", "xt")
+    assert.are.same({ "Changes (4)", "", "▸ sub/", "  a.lua", "  c.lua" }, lines())
+    assert.are.equal(3, vim.api.nvim_win_get_cursor(win)[1])
+    assert.are.equal(3, S.selected)
+    assert.is_truthy(buf_lines(S.layout.bufs.diff)[1]:match("^sub/d%.lua"))
+
+    -- ]f / [f skip what is hidden, starting from the closed directory
+    session.step_file(1)
+    assert.are.equal(1, S.selected) -- a.lua
+    session.step_file(-1)
+    assert.are.equal(1, S.selected) -- the first file on screen
+
+    -- <CR> on the directory row opens it again
+    vim.api.nvim_win_set_cursor(win, { 3, 0 })
+    vim.fn.feedkeys(vim.keycode("<CR>"), "xt")
+    assert.are.equal("    d.lua", lines()[4])
+    assert.are.equal(3, vim.api.nvim_win_get_cursor(win)[1])
+
+    -- zM closes all, zR opens all
+    vim.fn.feedkeys("zM", "xt")
+    assert.are.equal(5, #lines())
+    vim.fn.feedkeys("zR", "xt")
+    assert.are.equal(7, #lines())
+
+    -- selecting a hidden file (a reference, for example) opens its directory
+    vim.fn.feedkeys("zM", "xt")
+    session.select(4) -- sub/e.lua
+    assert.are.equal("▾ sub/", lines()[3])
+    assert.are.equal(5, vim.api.nvim_win_get_cursor(win)[1])
+
+    -- the closed directories are kept for the next :Differ of the repository
+    session.toggle_dir("sub", false)
+    session.close()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    S = session.get()
+    assert.are.equal("▸ sub/", lines()[3])
+    assert.are.equal(1, S.selected) -- the first file on screen: a.lua
+    session.files_view("list")
+  end)
+
+  it("does nothing to directories in the list view", function()
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    local S = session.get()
+    local before = buf_lines(S.layout.bufs.files)
+    session.toggle_dir()
+    session.toggle_all_dirs(false)
+    assert.are.same(before, buf_lines(S.layout.bufs.files))
   end)
 
   it("refreshes by itself when a file changes on disk", function()

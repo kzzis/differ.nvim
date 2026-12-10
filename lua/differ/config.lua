@@ -23,8 +23,11 @@ M.defaults = {
   review = { persist = false, auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
   -- Buffer-local keys. Pane movement is left to Vim (<C-w>...) and your own window mappings.
   keys = {
-    open = "<CR>", -- file list: focus the diff / diff: jump to source
+    open = "<CR>", -- file list: focus the diff (tree view, on a directory: open / close it) / diff: jump to source
     files_view = "t", -- file list: switch between the list and the tree view (:DifferFilesView)
+    toggle_dir = "za", -- file list, tree view: open / close the directory (on a file: close its directory)
+    close_dirs = "zM", -- file list, tree view: close all directories
+    open_dirs = "zR", -- file list, tree view: open all directories
     next_hunk = "]c", -- accepts a count, like Vim's diff-mode motion
     prev_hunk = "[c",
     next_file = "]f",
