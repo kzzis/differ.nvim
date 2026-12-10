@@ -10,6 +10,7 @@ local prompt = require("differ.ai.prompt")
 local nav = require("differ.navigation")
 local explain = require("differ.review.explain")
 local comments = require("differ.review.comments")
+local edits = require("differ.review.edits")
 local syntax = require("differ.ui.syntax")
 
 local M = {}
@@ -593,6 +594,9 @@ local function setup_keymaps()
     map(buf, "terminal", M.terminal, "continue in the real Claude Code UI")
   end
   map(b.chat, "open_ref", M.open_ref, "show the referenced code")
+  map(b.chat, "apply_edit", M.apply_edit, "apply the proposed change")
+  map(b.chat, "reject_edit", M.reject_edit, "reject the proposed change")
+  map(b.chat, "apply_all_edits", M.apply_all_edits, "apply all proposed changes of the answer")
   for _, buf in ipairs({ b.chat, b.diff }) do
     map(buf, "terminal_log", M.terminal_log, "show the last Claude Code output")
     map(buf, "terminal_edit", function() M.edit(nil, true) end, "continue the Claude Code edit session")
@@ -794,6 +798,17 @@ function M.ask_followup()
   focus_input()
 end
 
+--- Prefix a prompt with what the user did with the proposed edits since the AI last heard
+--- (the AI's session remembers its proposals, not what became of them).
+---@param s table session
+---@param text string
+---@return string
+local function with_edit_report(s, text)
+  local report = edits.report(s.edit_events or {})
+  s.edit_events = {}
+  return report and (report .. "\n\n" .. text) or text
+end
+
 --- Send a question: about the chosen part of the diff, or as a follow-up.
 ---@param text string
 ---@return boolean sent
@@ -833,6 +848,7 @@ function M.submit(text)
     notify("Choose what to ask about first: press " .. (cfg.keys.ask or "a") .. " on a hunk, a selection or a file", vim.log.levels.WARN)
     return false
   end
+  args.prompt = with_edit_report(s, args.prompt)
   local note = s.pending and s.pending.note
   s.pending = nil
   vim.api.nvim_buf_set_lines(s.layout.bufs.input, 0, -1, false, { "" })
@@ -1166,7 +1182,7 @@ function M.comment_submit()
       show_chat()
       s.conv:ask({
         question = comments.summary(s.comments),
-        prompt = comments.chat_prompt(s.comments, ctx),
+        prompt = with_edit_report(s, comments.chat_prompt(s.comments, ctx)),
         label = "change request",
         meta = { path = s.comments[1].path },
       })
@@ -1251,6 +1267,16 @@ function M.attach_snippets(entry)
     return
   end
   entry.sig = s.sig
+  if entry.edits then
+    for _, ed in ipairs(entry.edits) do
+      ed.line = edits.locate(s.root, ed)
+    end
+    local keys = config.options.keys
+    notify(
+      string.format("The AI proposes %d change%s", #entry.edits, #entry.edits == 1 and "" or "s")
+        .. (keys.apply_edit and (" (chat: " .. keys.apply_edit .. " apply, " .. (keys.reject_edit or "") .. " reject)") or "")
+    )
+  end
   if config.options.review.follow_references and entry.references and entry.references[1] then
     -- the centre pane goes to the first place the answer points at (the cursor stays where it is)
     vim.schedule(function()
@@ -1727,8 +1753,122 @@ end
 --- Forget the conversation and start a new one.
 function M.reset_chat()
   if S then
+    S.edit_events = {}
     S.conv:reset()
   end
+end
+
+-- Proposed edits ------------------------------------------------------------------
+
+--- The proposed edit under the cursor in the chat pane.
+---@param s table session
+---@return DifferEdit? edit
+---@return DifferEntry? entry
+local function edit_under_cursor(s)
+  if not win_ok(s.layout.wins.chat) then
+    return nil
+  end
+  local at = chat_ui.edit_at(s.layout.bufs.chat, vim.api.nvim_win_get_cursor(s.layout.wins.chat)[1])
+  local entry = at and s.conv.entries[at.entry]
+  return entry and entry.edits and entry.edits[at.edit], entry
+end
+
+---@param s table session
+---@param ed DifferEdit
+---@return boolean ok
+local function apply_one(s, ed)
+  local ok, err, where = edits.apply(s.root, ed, { exclude = config.options.ai.exclude })
+  if ok and where then
+    ed.state, ed.error, ed.file, ed.line = "applied", nil, where.rel, where.line
+  else
+    ed.state, ed.error = "failed", err
+  end
+  s.edit_events = s.edit_events or {}
+  table.insert(s.edit_events, { file = ed.file, state = ed.state, error = ed.error })
+  return ok
+end
+
+--- Apply the proposed edit under the cursor (chat pane). A failed one can be tried again.
+function M.apply_edit()
+  local s = M.get()
+  if not s then
+    return
+  end
+  local ed = edit_under_cursor(s)
+  if not ed then
+    return notify("No proposed change on this line")
+  end
+  if ed.state == "applied" then
+    return notify("Already applied")
+  end
+  if apply_one(s, ed) then
+    notify("Applied the change to " .. ed.file .. ":" .. ed.line)
+  else
+    notify(ed.error, vim.log.levels.WARN)
+  end
+  render_chat()
+  M.refresh()
+end
+
+--- Reject the proposed edit under the cursor (chat pane).
+function M.reject_edit()
+  local s = M.get()
+  if not s then
+    return
+  end
+  local ed = edit_under_cursor(s)
+  if not ed then
+    return notify("No proposed change on this line")
+  end
+  if ed.state == "applied" then
+    return notify("Already applied; undo it in the file (or with git)", vim.log.levels.WARN)
+  end
+  ed.state, ed.error = "rejected", nil
+  s.edit_events = s.edit_events or {}
+  table.insert(s.edit_events, { file = ed.file, state = "rejected" })
+  render_chat()
+end
+
+--- Apply every pending change of the answer under the cursor (the last answer with changes
+--- when the cursor is elsewhere), in order.
+function M.apply_all_edits()
+  local s = M.get()
+  if not s then
+    return
+  end
+  local _, entry = edit_under_cursor(s)
+  if not entry then
+    for i = #s.conv.entries, 1, -1 do
+      local e = s.conv.entries[i]
+      if e.edits and #e.edits > 0 then
+        entry = e
+        break
+      end
+    end
+  end
+  if not entry then
+    return notify("No proposed changes")
+  end
+  local applied, failed = 0, 0
+  for _, ed in ipairs(entry.edits) do
+    if ed.state == "pending" or ed.state == "failed" then
+      if apply_one(s, ed) then
+        applied = applied + 1
+      else
+        failed = failed + 1
+      end
+    end
+  end
+  if applied + failed == 0 then
+    return notify("Nothing left to apply")
+  end
+  notify(
+    string.format("Applied %d change%s", applied, applied == 1 and "" or "s")
+      .. (failed > 0 and string.format("; %d failed (see the chat)", failed) or ""),
+    failed > 0 and vim.log.levels.WARN or nil
+  )
+  render_chat()
+  M.refresh()
 end
 
 --- Open the review UI (or focus it if it is already open).
