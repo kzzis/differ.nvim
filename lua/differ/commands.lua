@@ -20,6 +20,21 @@ function M.register()
   cmd("DifferToggleFiles", function()
     session().toggle_files()
   end, { desc = "Show/hide the changed files pane" })
+  cmd("DifferToggleDiff", function()
+    session().toggle_diff()
+  end, { desc = "Show/hide the diff pane" })
+  cmd("DifferZoom", function()
+    session().zoom()
+  end, { desc = "Show the pane under the cursor full screen (again: the panes shown before)" })
+  cmd("DifferPanes", function(o)
+    session().panes(o.fargs)
+  end, {
+    nargs = "*",
+    complete = function()
+      return { "files", "diff", "chat" }
+    end,
+    desc = "Show these panes (files, diff, chat; none: all three)",
+  })
   cmd("DifferFilesView", function(o)
     session().files_view(o.fargs[1])
   end, {

@@ -47,6 +47,11 @@ COMMANDS                                                *differ-commands*
 :DifferBack           Return from a shown source to the diff.
 :DifferToggleChat     Show or hide the conversation pane (`toggle_chat` key).
 :DifferToggleFiles    Show or hide the changed files pane (`toggle_files` key).
+:DifferToggleDiff     Show or hide the diff pane (`toggle_diff` key).
+:DifferZoom           Show the pane under the cursor full screen; again: the
+                        panes shown before (`zoom` key). See |differ-panes|.
+:DifferPanes [files] [diff] [chat]
+                        Show exactly these panes (none: all three).
 :DifferFilesView [list|tree]
                         Show the changed files as a list (one row per file
                         with its directory) or as a tree (grouped under their
@@ -109,11 +114,29 @@ are kept for the next :Differ while Neovim runs.
   terminal `T`                       Continue in the real Claude Code UI.
   toggle_files `<leader>dl`          Show / hide the file list.
   toggle_chat `<leader>dc`           Show / hide the conversation pane.
+  toggle_diff `<leader>dd`           Show / hide the diff pane.
+  zoom `<leader>dz`                  This pane full screen / the panes shown
+                                     before.
+  next_pane `]w`  prev_pane `[w`     Next / previous pane; while zoomed, show
+                                     it full screen instead.
 
 Mouse: click a file to select it (double click: go to its diff); click a code
 location or file name in the chat to show it in the centre pane; click "Files"
 / "Chat" in the centre pane's top bar to show or hide those panes. Clicks act
 when the button is released, so selecting text by dragging keeps working.
+
+==============================================================================
+PANES                                                       *differ-panes*
+
+Show one, two or three of the panes (files | diff | chat, always in that
+order). `zoom` shows the pane under the cursor full screen. While zoomed,
+`next_pane` / `prev_pane` switch which pane fills the screen, and an action
+that needs another pane shows it in place of the current one: asking (`a`)
+shows the chat and its question box, a hunk motion or opening a reference
+shows the diff. `zoom` again returns to the panes shown before. A hidden pane
+comes back as it was (the diff at the same line, or the source shown in its
+place). Automatic reference following never brings back a hidden diff.
+With the diff hidden, the chat (or else the file list) takes the free width.
 
 ==============================================================================
 ASKING ABOUT CODE OUTSIDE THE DIFF                          *differ-code*

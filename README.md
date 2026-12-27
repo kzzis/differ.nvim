@@ -74,11 +74,15 @@ lazy.nvim:
 | chat | `]]` `[[` | next / previous turn (folds: `za`, `zM`, `zR`) |
 | chat | `T` | continue in the real Claude Code UI |
 | any | `<C-c>` | cancel the running request |
-| any | `<leader>dl` / `<leader>dc` | show / hide the file list / the chat (`:DifferToggleFiles`, `:DifferToggleChat`) |
+| any | `<leader>dl` / `<leader>dc` / `<leader>dd` | show / hide the file list / the chat / the diff (`:DifferToggleFiles`, `:DifferToggleChat`, `:DifferToggleDiff`) |
+| any | `<leader>dz` | show the pane under the cursor full screen; again: back to the panes shown before (`:DifferZoom`) |
+| any | `]w` `[w` | next / previous pane; while zoomed, show that pane full screen instead |
 | shown source | `<BS>` `q` | back to the diff |
 | shown source | `a` / visual `a` | ask about the line / the selected lines (the file as it is now, not the diff) |
 
 Mouse: click a file to select it (double click: go to its diff), click a code location or a file in the chat to open it in the centre pane, click `Files` / `Chat` in the centre pane's top bar to show or hide those panes.
+
+Panes: one, two or three. `<leader>dz` zooms the pane you are in to full screen (handy on a narrow terminal); while zoomed, `]w` / `[w` switch which pane fills the screen, and whatever needs another pane takes its place: `a` shows the chat with the question box, `]c` or opening a reference shows the diff. `<leader>dz` again brings back the panes shown before. `:DifferPanes diff chat` (any of `files`, `diff`, `chat`; none: all three) or the toggle keys pick the panes directly. A hidden pane comes back as it was: the diff at the same line, or the source that was shown in its place. Following references automatically (`review.follow_references`) never brings back a hidden diff.
 
 Move between panes with your usual window keys (`<C-w>h/j/k/l`, AstroNvim's `<C-h/j/k/l>`).
 The file list has two views: `list` (one row per file with its directory, the default) and `tree` (files grouped under their directories, directories first; a directory holding only one subdirectory shares its line, as in `src/app/`). `]f` / `[f` follow the order on screen. In the tree, directories can be closed (`▸`, with the number of files they hold at the right edge) and opened again (`▾`); `]f` / `[f` skip the files of a closed directory, and a file that has to be shown (a reference, for example) opens its directories. The view you pick and the closed directories of each repository are kept for the next `:Differ` while Neovim runs; set the starting view with `ui.files_view`.
@@ -92,7 +96,7 @@ vim.keymap.set("x", "<leader>da", ":DifferAsk<cr>", { desc = "Differ: ask about 
 
 The buffer's text is sent as it is (unsaved changes included); save it before applying a proposed change to it.
 
-Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
+Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferToggleDiff`, `:DifferZoom`, `:DifferPanes [files] [diff] [chat]`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
 
 ## Configuration
 

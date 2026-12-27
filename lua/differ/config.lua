@@ -54,9 +54,12 @@ M.defaults = {
     terminal_edit = "gT", -- continue the Claude Code session that may edit files (started from a change request)
     terminal_log = "gL", -- show the output of the last Claude Code view again (q goes back)
     terminal = "T", -- continue the conversation in the real Claude Code UI (:DifferTerminal)
-    next_pane = false,
+    zoom = "<leader>dz", -- show the pane under the cursor full screen; again: the panes shown before (:DifferZoom)
+    next_pane = "]w", -- next / previous pane; while zoomed, show it full screen instead
+    prev_pane = "[w",
     toggle_chat = "<leader>dc", -- show / hide the conversation pane (:DifferToggleChat)
     toggle_files = "<leader>dl", -- show / hide the file list (:DifferToggleFiles)
+    toggle_diff = "<leader>dd", -- show / hide the diff pane (:DifferToggleDiff)
   },
 }
 

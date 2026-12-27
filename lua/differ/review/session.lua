@@ -37,6 +37,8 @@ local M = {}
 ---@field chat_width integer? width the chat was rendered for
 ---@field files_width integer? width the file list was rendered for
 ---@field files_view "list"|"tree" layout of the file list
+---@field zoom table<string, boolean>? panes shown before zooming in (set while one pane is shown full screen)
+---@field diff_cursor integer[]? cursor of the diff pane when it was last hidden
 ---@field files_map DifferFilesMap? where each file is shown in the file list
 ---@field collapsed table<string, boolean> tree view: closed directories (shared with `closed_dirs[root]`)
 ---@field spinner uv.uv_timer_t?
@@ -54,6 +56,8 @@ local last_files_view
 -- closed directories of the tree view per repository root, kept the same way
 ---@type table<string, table<string, boolean>>
 local closed_dirs = {}
+
+local reveal_pane -- defined with the pane layout below
 
 local function notify(msg, level)
   vim.notify("[differ] " .. msg, level or vim.log.levels.INFO)
@@ -327,9 +331,10 @@ end
 ---@param dir 1|-1
 ---@param count integer? like Vim's ]c, `3]c` moves three hunks
 function M.step_hunk(dir, count)
-  if not S or not win_ok(S.layout.wins.diff) then
+  if not S then
     return
   end
+  reveal_pane("diff")
   M.back()
   local win = S.layout.wins.diff
   local cur = vim.api.nvim_win_get_cursor(win)[1]
@@ -380,15 +385,175 @@ local function on_files_open()
   local idx = file_at(lnum)
   if idx then
     M.select(idx)
-    if win_ok(S.layout.wins.diff) then
-      vim.api.nvim_set_current_win(S.layout.wins.diff)
-    end
+    reveal_pane("diff", true)
   end
 end
 
-function M.next_pane()
+---@param v table s.view
+local function clear_view_maps(v)
+  if v.map_buf and vim.api.nvim_buf_is_valid(v.map_buf) then
+    for _, m in ipairs(v.map_lhs or {}) do
+      pcall(vim.keymap.del, m[1], m[2], { buffer = v.map_buf })
+    end
+  end
+  v.map_buf, v.map_lhs = nil, nil
+end
+
+--- Window options of the centre pane while it shows a source instead of the diff.
+local function source_view_wo(win)
+  local wo = vim.wo[win]
+  wo.number, wo.signcolumn, wo.cursorlineopt, wo.wrap = true, "auto", "both", false
+end
+
+--- Show exactly these panes. What a closed pane showed comes back when it is shown again: the
+--- diff (or the source shown in its place) at the same line, the chat, the file list.
+---@param want table<string, boolean>
+---@param focus ("files"|"diff"|"chat")? pane to put the cursor in
+local function set_panes(want, focus)
+  local s = S
+  if not (s and next(want)) then
+    return
+  end
+  local L = s.layout
+  local cur = vim.api.nvim_get_current_win()
+  local cur_pane = layout.pane_of(L, cur)
+  if not want.diff and win_ok(L.wins.diff) then
+    local c = vim.api.nvim_win_get_cursor(L.wins.diff)
+    if s.view then
+      s.view.cursor = c
+    else
+      s.diff_cursor = c
+    end
+  end
+  if not want.chat then
+    M.terminal_log_close()
+  end
+  local opened = layout.apply(L, config.options, want)
+  if opened.diff then
+    local win = L.wins.diff
+    if s.view and s.view.buf and vim.api.nvim_buf_is_valid(s.view.buf) then
+      vim.api.nvim_win_set_buf(win, s.view.buf)
+      source_view_wo(win)
+      pcall(vim.api.nvim_win_set_cursor, win, s.view.cursor or { 1, 0 })
+    else
+      if s.view then
+        clear_view_maps(s.view)
+        s.view = nil
+      end
+      pcall(vim.api.nvim_win_set_cursor, win, s.diff_cursor or { 1, 0 })
+    end
+  end
+  if opened.files then
+    render_files()
+    if S.selected and #S.files > 0 then
+      pcall(vim.api.nvim_win_set_cursor, L.wins.files, { file_line(S.selected), 0 })
+    end
+  end
+  if opened.chat then
+    render_chat()
+    M.update_input_bar()
+  end
+  M.update_bar()
+  local target = focus and L.wins[focus]
+  if not target and cur_pane and not win_ok(cur) then
+    -- the window the cursor was in is gone: go to the pane that took its place
+    target = L.wins.diff or L.wins.chat or L.wins.files
+  end
+  if win_ok(target) then
+    vim.api.nvim_set_current_win(target)
+  end
+end
+M._set_panes = set_panes
+
+--- Bring a pane on screen. While zoomed, it takes the place of the pane shown full screen;
+--- otherwise it is added to the panes on screen.
+---@param name "files"|"diff"|"chat"
+---@param focus boolean? also put the cursor there
+function reveal_pane(name, focus)
   if not S then
     return
+  end
+  if layout.shown(S.layout, name) then
+    if focus then
+      vim.api.nvim_set_current_win(S.layout.wins[name])
+    end
+    return
+  end
+  local want
+  if S.zoom then
+    want = { [name] = true }
+  else
+    want = layout.visible(S.layout)
+    want[name] = true
+  end
+  set_panes(want, focus and name or nil)
+end
+
+--- The pane the cursor is in (the question box counts as the chat; anything else: the diff).
+local function current_pane()
+  return (S and layout.pane_of(S.layout, vim.api.nvim_get_current_win())) or "diff"
+end
+
+--- Show only the pane the cursor is in, full screen; again: back to the panes shown before.
+--- While zoomed, moving to another pane (next_pane / prev_pane, or anything that needs one, such as
+--- asking a question or opening a reference) shows that pane full screen instead.
+function M.zoom()
+  if not S then
+    return
+  end
+  local pane = current_pane()
+  if S.zoom then
+    local prev = S.zoom
+    S.zoom = nil
+    prev[pane] = true -- the pane you are in stays
+    return set_panes(prev, pane)
+  end
+  local vis = layout.visible(S.layout)
+  if vim.tbl_count(vis) == 1 then
+    return set_panes({ files = true, diff = true, chat = true }, pane)
+  end
+  S.zoom = vis
+  set_panes({ [pane] = true }, pane)
+end
+
+--- Show the given panes (names: files, diff, chat; empty: all three) and leave zoom.
+---@param names string[]?
+function M.panes(names)
+  if not S then
+    return
+  end
+  local want = {}
+  for _, n in ipairs(names or {}) do
+    if not vim.tbl_contains(layout.PANES, n) then
+      return notify("Unknown pane: " .. n .. " (files, diff, chat)", vim.log.levels.WARN)
+    end
+    want[n] = true
+  end
+  if not next(want) then
+    want = { files = true, diff = true, chat = true }
+  end
+  S.zoom = nil
+  local pane = current_pane()
+  set_panes(want, want[pane] and pane or nil)
+end
+
+--- Move the cursor to the next / previous pane on screen. While zoomed, show the next / previous
+--- pane full screen instead.
+---@param dir integer? 1 (default) or -1
+function M.next_pane(dir)
+  if not S then
+    return
+  end
+  dir = dir or 1
+  if S.zoom then
+    local i = 1
+    for k, name in ipairs(layout.PANES) do
+      if name == current_pane() then
+        i = k
+      end
+    end
+    local name = layout.PANES[(i - 1 + dir) % #layout.PANES + 1]
+    return set_panes({ [name] = true }, name)
   end
   local order = {}
   for _, k in ipairs({ "files", "diff", "chat", "input" }) do
@@ -399,32 +564,37 @@ function M.next_pane()
   local cur = vim.api.nvim_get_current_win()
   for i, w in ipairs(order) do
     if w == cur then
-      return vim.api.nvim_set_current_win(order[i % #order + 1])
+      return vim.api.nvim_set_current_win(order[(i - 1 + dir) % #order + 1])
     end
   end
   vim.api.nvim_set_current_win(order[1])
 end
 
-function M.toggle_chat()
-  if S then
-    layout.toggle_chat(S.layout, config.options)
-    render_chat()
-    M.update_bar()
-  end
-end
-
-function M.toggle_files()
+--- Show or hide a pane (the last pane on screen stays). Leaves zoom.
+---@param name "files"|"diff"|"chat"
+local function toggle_pane(name)
   if not S then
     return
   end
-  if layout.toggle_files(S.layout, config.options) then
-    render_files()
-    local win = S.layout.wins.files
-    if S.selected and #S.files > 0 then
-      pcall(vim.api.nvim_win_set_cursor, win, { file_line(S.selected), 0 })
-    end
+  local want = layout.visible(S.layout)
+  want[name] = not want[name] or nil
+  if not next(want) then
+    return notify("At least one pane stays on screen", vim.log.levels.WARN)
   end
-  M.update_bar()
+  S.zoom = nil
+  set_panes(want, want[name] and name or nil)
+end
+
+function M.toggle_chat()
+  toggle_pane("chat")
+end
+
+function M.toggle_files()
+  toggle_pane("files")
+end
+
+function M.toggle_diff()
+  toggle_pane("diff")
 end
 
 -- The centre pane's top bar: what it shows on the left, clickable pane toggles on the right.
@@ -437,7 +607,8 @@ function M.update_bar()
   end
   local files = toggle(win_ok(S.layout.wins.files), " ◧ Files ", "differ_click_files")
   local chat = toggle(win_ok(S.layout.wins.chat), " Chat ◨ ", "differ_click_chat")
-  vim.wo[S.layout.wins.diff].winbar = (S.view and S.view.bar_left or "") .. "%=" .. files .. chat
+  local zoom = toggle(S.zoom ~= nil, S.zoom and " ⛶ Zoomed " or " ⛶ ", "differ_click_zoom")
+  vim.wo[S.layout.wins.diff].winbar = (S.view and S.view.bar_left or "") .. "%=" .. files .. chat .. zoom
 end
 
 -- Statusline click handlers must be global functions.
@@ -446,6 +617,14 @@ _G.differ_click_files = function()
 end
 _G.differ_click_chat = function()
   vim.schedule(M.toggle_chat)
+end
+_G.differ_click_zoom = function()
+  vim.schedule(function()
+    if S and win_ok(S.layout.wins.diff) then
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      M.zoom()
+    end
+  end)
 end
 
 --- Position of the last mouse click as { win, line, col }, or nil.
@@ -519,9 +698,14 @@ local function setup_keymaps()
   for _, buf in ipairs(panes) do
     map(buf, "close", M.close, "close")
     map(buf, "refresh", M.refresh, "refresh")
-    map(buf, "next_pane", M.next_pane, "next pane")
+  end
+  for _, buf in ipairs({ S.layout.bufs.files, S.layout.bufs.diff, S.layout.bufs.chat, S.layout.bufs.input }) do
+    map(buf, "next_pane", function() M.next_pane(1) end, "next pane (zoomed: show it full screen)")
+    map(buf, "prev_pane", function() M.next_pane(-1) end, "previous pane (zoomed: show it full screen)")
+    map(buf, "zoom", M.zoom, "show this pane full screen / the panes shown before")
     map(buf, "toggle_chat", M.toggle_chat, "toggle chat")
     map(buf, "toggle_files", M.toggle_files, "toggle file list")
+    map(buf, "toggle_diff", M.toggle_diff, "toggle diff")
   end
   local b = S.layout.bufs
   -- Mouse: act when the button is released, so that dragging to select text keeps working.
@@ -687,9 +871,7 @@ end
 local function show_chat()
   M.terminal_log_close() -- the chat pane may be showing Claude Code's old output
   if S and not win_ok(S.layout.wins.chat) then
-    layout.toggle_chat(S.layout, config.options)
-    render_chat()
-    M.update_bar()
+    reveal_pane("chat")
   end
   M.update_input_bar()
 end
@@ -1205,6 +1387,9 @@ function M.comments_list()
             M.select(i)
           end
           local hi = comments.locate(f, c)
+          if hi then
+            reveal_pane("diff")
+          end
           if hi and win_ok(s.layout.wins.diff) then
             vim.api.nvim_set_current_win(s.layout.wins.diff)
             vim.api.nvim_win_set_cursor(s.layout.wins.diff, { s.rendered.hunks[hi] + c.first, 0 })
@@ -1398,15 +1583,6 @@ function M.attach_snippets(entry)
   end
 end
 
----@param v table s.view
-local function clear_view_maps(v)
-  if v.map_buf and vim.api.nvim_buf_is_valid(v.map_buf) then
-    for _, m in ipairs(v.map_lhs or {}) do
-      pcall(vim.keymap.del, m[1], m[2], { buffer = v.map_buf })
-    end
-  end
-  v.map_buf, v.map_lhs = nil, nil
-end
 
 --- Return the centre pane from a shown source to the diff.
 function M.back()
@@ -1451,6 +1627,9 @@ end
 --- Show a buffer in the centre pane (in place of the diff) with the given line in view.
 local function enter_source_view(buf, title, line, end_line, focus)
   local s = S
+  if s and focus ~= false then
+    reveal_pane("diff")
+  end
   local win = s and s.layout.wins.diff
   if not (s and win_ok(win)) then
     return
@@ -1470,7 +1649,8 @@ local function enter_source_view(buf, title, line, end_line, focus)
     clear_view_maps(s.view)
   end
   vim.api.nvim_win_set_buf(win, buf)
-  wo.number, wo.signcolumn, wo.cursorlineopt, wo.wrap = true, "auto", "both", false
+  s.view.buf = buf
+  source_view_wo(win)
   local back = config.options.keys.back
   s.view.bar_left = "%#DifferMeta# ◂ " .. esc(back or ":DifferBack") .. " / q  back to the diff %*  " .. esc(title)
   M.update_bar()
@@ -1483,6 +1663,9 @@ local function enter_source_view(buf, title, line, end_line, focus)
     { k.prev_hunk, function() M.step_hunk(-1, vim.v.count1) end },
     { k.next_file, function() M.step_file(1) end },
     { k.prev_file, function() M.step_file(-1) end },
+    { k.zoom, M.zoom },
+    { k.next_pane, function() M.next_pane(1) end },
+    { k.prev_pane, function() M.next_pane(-1) end },
   }
   s.view.map_buf, s.view.map_lhs = buf, {}
   local taken = {}
@@ -1561,6 +1744,12 @@ function M.show_source(ref, sig, opts)
     if not opts.quiet then
       notify(msg, vim.log.levels.WARN)
     end
+  end
+  if not layout.shown(s.layout, "diff") then
+    if focus == false then
+      return -- following references never changes the panes on screen
+    end
+    reveal_pane("diff")
   end
   local line, end_line = tonumber(ref.line) or 1, tonumber(ref.end_line)
   local change, change_idx = nil, nil

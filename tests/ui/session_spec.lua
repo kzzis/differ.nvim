@@ -2147,4 +2147,110 @@ describe("review session (headless UI)", function()
       assert.is_truthy(msgs[2]:find("outside the repository", 1, true))
     end)
   end)
+
+  describe("panes: zoom, two panes, three panes", function()
+    local function open_mock()
+      config.setup({ ai = { provider = "mock" } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      return session.get()
+    end
+    local function shown(S)
+      local out = {}
+      for _, n in ipairs({ "files", "diff", "chat" }) do
+        local w = S.layout.wins[n]
+        if w and vim.api.nvim_win_is_valid(w) then
+          out[#out + 1] = n
+        end
+      end
+      return table.concat(out, ",")
+    end
+
+    it("zooms the pane under the cursor to full screen and back", function()
+      local S = open_mock()
+      local win = S.layout.wins.diff
+      vim.api.nvim_set_current_win(win)
+      vim.api.nvim_win_set_cursor(win, { S.rendered.hunks[2], 0 })
+      session.zoom()
+      assert.are.equal("diff", shown(S))
+      assert.are.equal(1, #vim.api.nvim_tabpage_list_wins(S.layout.tab))
+      assert.are.equal(vim.o.columns, vim.api.nvim_win_get_width(S.layout.wins.diff))
+      assert.is_truthy(vim.wo[S.layout.wins.diff].winbar:find("Zoomed", 1, true))
+      session.zoom()
+      assert.are.equal("files,diff,chat", shown(S))
+      assert.are.equal(4, #vim.api.nvim_tabpage_list_wins(S.layout.tab)) -- the question box is back too
+      assert.are.equal(S.layout.wins.diff, vim.api.nvim_get_current_win())
+      assert.are.equal(S.rendered.hunks[2], vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1]) -- same line
+      -- left to right: files | diff | chat
+      local x = function(n)
+        return vim.api.nvim_win_get_position(S.layout.wins[n])[2]
+      end
+      assert.is_true(x("files") < x("diff") and x("diff") < x("chat"))
+    end)
+
+    it("while zoomed, moving to another pane shows it full screen; asking shows the chat", function()
+      local S = open_mock()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      session.zoom()
+      session.next_pane(1)
+      assert.are.equal("chat", shown(S))
+      assert.are.equal(S.layout.wins.chat, vim.api.nvim_get_current_win())
+      session.next_pane(1)
+      assert.are.equal("files", shown(S))
+      session.next_pane(-1)
+      assert.are.equal("chat", shown(S))
+      session.next_pane(-1)
+      assert.are.equal("diff", shown(S))
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.ask("hunk")
+      assert.are.equal("chat", shown(S)) -- the chat takes the diff's place
+      assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+      session.step_hunk(1)
+      assert.are.equal("diff", shown(S))
+      session.zoom() -- back to the three panes
+      assert.are.equal("files,diff,chat", shown(S))
+    end)
+
+    it("shows any two panes, and keeps the source shown in the centre pane", function()
+      local S = open_mock()
+      session.panes({ "diff", "chat" })
+      assert.are.equal("diff,chat", shown(S))
+      session.panes({ "files", "chat" })
+      assert.are.equal("files,chat", shown(S))
+      local cfg = config.options
+      local widths = require("differ.ui.layout").widths(cfg, vim.o.columns)
+      assert.are.equal(widths.files, vim.api.nvim_win_get_width(S.layout.wins.files)) -- the chat takes the rest
+      session.panes({ "files", "diff" })
+      session.show_source({ file = "b.lua", line = 1 })
+      local src = vim.api.nvim_win_get_buf(S.layout.wins.diff)
+      session.toggle_diff()
+      assert.are.equal("files", shown(S))
+      session.toggle_diff()
+      assert.are.equal(src, vim.api.nvim_win_get_buf(S.layout.wins.diff))
+      assert.is_true(vim.wo[S.layout.wins.diff].number)
+      session.toggle_files()
+      assert.are.equal("diff", shown(S))
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      session.toggle_diff() -- the last pane stays
+      vim.notify = orig
+      assert.are.equal("diff", shown(S))
+      assert.is_truthy(msgs[1]:find("At least one pane", 1, true))
+      vim.cmd("DifferPanes")
+      assert.are.equal("files,diff,chat", shown(S))
+    end)
+
+    it("following a reference does not bring back a hidden diff", function()
+      local S = open_mock()
+      session.panes({ "chat" })
+      session.show_source({ file = "a.lua", line = 1 }, nil, { focus = false })
+      assert.are.equal("chat", shown(S))
+      session.show_source({ file = "a.lua", line = 1 })
+      assert.are.equal("diff,chat", shown(S))
+    end)
+  end)
 end)
