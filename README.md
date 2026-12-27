@@ -1,6 +1,6 @@
 # differ.nvim
 
-A tool for deep code reading with AI, inside Neovim. Read code together with Claude — what changed, why it was written this way, how it fits the rest of the repository — and follow every answer straight back to the code it talks about.
+A tool for deep code reading with AI, inside Neovim. Read code together with Claude or Codex — what changed, why it was written this way, how it fits the rest of the repository — and follow every answer straight back to the code it talks about.
 
 Review code written by AI inside Neovim. See the changed files, a unified diff and a conversation with Claude side by side, ask about a hunk, a selection or a file, and jump from the answer straight to the code it talks about.
 
@@ -20,14 +20,14 @@ Review code written by AI inside Neovim. See the changed files, a unified diff a
 - Answers show the referenced code underneath; `<CR>` opens it in the centre pane (also for `path:line` written in the text, and for the previous version of deleted lines).
 - Not only the diff: select code in the source shown in the centre pane (`a` / visual `a`), or in any buffer of a file in the repository (`:'<,'>DifferAsk`), and ask about it or ask for a change. The review tab opens by itself if needed, even with no changes.
 - Ask for a change in the chat ("add a nil check here", "rename this") and the AI proposes edits: each one is shown in the chat as a small diff, and nothing is written until you apply it (`ga` one, `gA` all of that answer, `gr` rejects one). differ writes the file itself; the diff pane refreshes, and the next question tells the AI which proposals you applied or rejected.
-- Uses the **Claude Code CLI** with your subscription login. No API key. The AI can only read files (`Read`, `Grep`, `Glob`); it cannot edit anything itself.
-- `:DifferTerminal` continues the same session in the real Claude Code UI.
+- Uses the **Claude Code CLI** or the **Codex CLI** (`ai.provider = "codex"`) with your subscription login. No API key. The AI can only read; it cannot edit anything itself (Claude Code: only the `Read`, `Grep`, `Glob` tools; Codex: its read-only sandbox).
+- `:DifferTerminal` continues the same session in the real Claude Code or Codex UI. Wherever this README says Claude Code, Codex works the same way unless noted under [Codex](#codex).
 
 ## Requirements
 
 - Neovim 0.11+
 - `git`
-- [Claude Code](https://claude.com/claude-code) logged in (`claude` on `$PATH`) — or use the `mock` provider to try the UI offline
+- [Claude Code](https://claude.com/claude-code) logged in (`claude` on `$PATH`), or the [Codex CLI](https://github.com/openai/codex) logged in (`codex login`, `codex` on `$PATH`) — or use the `mock` provider to try the UI offline
 - Optional: `nvim-web-devicons` or `mini.icons` (file icons), treesitter parsers (syntax colors)
 
 ## Install
@@ -105,10 +105,11 @@ Defaults (see `lua/differ/config.lua`):
 ```lua
 require("differ").setup({
   ai = {
-    provider = "claude",          -- "claude" | "mock"
+    provider = "claude",          -- "claude" | "codex" | "mock"
     max_context_chars = 60000,    -- upper bound for the diff sent with a question
     exclude = { ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "secrets/**" }, -- never sent to the AI
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
+    codex = { cmd = "codex", model = nil, extra_args = {}, timeout_ms = 300000 },
   },
   git = { base = nil, include_untracked = true }, -- base nil = HEAD
   ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true }, -- files_view: "list" | "tree"
@@ -117,14 +118,29 @@ require("differ").setup({
 })
 ```
 
+## Codex
+
+```lua
+require("differ").setup({ ai = { provider = "codex", codex = { model = nil } } })
+```
+
+Everything works as with Claude Code, with these differences:
+
+- Codex reads the repository by running commands in its read-only sandbox (`rg`, `sed -n`, `git log`, ...). The chat lists them under Read, Search and Find; other commands are listed under Run.
+- Answers arrive in one piece when Codex finishes, not word by word.
+- The change request (`S` → Codex) opens Codex with a read-only sandbox where every write needs your approval (`--ask-for-approval on-request`). "Continue the earlier session" resumes the most recent interactive Codex session of the repository (`codex resume --last`), since Codex cannot be given a session id in advance.
+- MCP servers in your Codex config are still loaded (Codex has no switch to turn them off per run); a call to one aborts the request.
+- Flags were checked against the current Codex CLI (`exec --json`, `--output-schema`, `exec resume`); pass anything your version needs in `ai.codex.extra_args`.
+
 ## Safety
 
-- Every request passes `--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config`, also on resumed sessions. The adapter checks the tool list Claude reports and aborts if it contains anything else.
+- Claude Code: every request passes `--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config`, also on resumed sessions. The adapter checks the tool list Claude reports and aborts if it contains anything else.
+- Codex: every request runs `codex exec --sandbox read-only -c approval_policy="never"`, also on resumed threads, so commands Codex runs can read but never write. The adapter aborts if Codex still reports a file change or an MCP tool call.
 - Diffs of files matching `ai.exclude` are not sent.
 - Paths returned by the AI are untrusted: they must resolve (symlinks included) to a file inside the repository, otherwise they are refused.
 - Anything the AI reads or sees (diff text, files) is treated as data by the system prompt, but the tool restriction — not the prompt — is what keeps it read-only.
 - Proposed changes are untrusted too, and are checked again when you apply them: the file must be inside the repository (symlinks included) and not inside `.git` or matching `ai.exclude`; its buffer must have no unsaved changes; the text to replace must occur exactly once in the file as it is now; a new file is only created where none exists. Anything else is refused and shown in the chat.
-- Questions and the diff you ask about are sent to Anthropic through the Claude Code CLI.
+- Questions and the diff you ask about are sent to Anthropic through the Claude Code CLI, or to OpenAI through the Codex CLI.
 
 ## Development
 
@@ -132,7 +148,7 @@ require("differ").setup({
 make test        # needs plenary.nvim (PLENARY=/path/to/plenary.nvim if not auto-detected)
 ```
 
-Tests use a fake `claude` script and the mock adapter, so they run offline.
+Tests use fake `claude` and `codex` scripts and the mock adapter, so they run offline.
 
 ## License
 

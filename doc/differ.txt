@@ -1,10 +1,11 @@
-*differ.txt*  Deep code reading and review with Claude inside Neovim
+*differ.txt*  Deep code reading and review with Claude or Codex inside Neovim
 
 ==============================================================================
 INTRODUCTION                                                    *differ*
 
 Three panes: changed files, a unified diff and a conversation with Claude.
-Requires Neovim 0.11+, git and the Claude Code CLI (subscription login).
+Requires Neovim 0.11+, git and the Claude Code CLI or the Codex CLI
+(subscription login; `ai.provider = "codex"` for Codex, see |differ-codex|).
 The AI is read-only (Read, Grep, Glob). When you ask for a change in the
 chat, it proposes edits, shown as small diffs; differ writes them only when you
 apply them (`ga`, `gA`), and tells the AI with the next question what you
@@ -158,9 +159,11 @@ CONFIGURATION                                           *differ-config*
 
 >lua
   require("differ").setup({
-    ai = { provider = "claude", max_context_chars = 60000,
+    ai = { provider = "claude", -- "claude" | "codex" | "mock"
+           max_context_chars = 60000,
            exclude = { ".env", "*.pem" },
-           claude = { cmd = "claude", model = nil, timeout_ms = 300000 } },
+           claude = { cmd = "claude", model = nil, timeout_ms = 300000 },
+           codex = { cmd = "codex", model = nil, timeout_ms = 300000 } },
     git = { base = nil, include_untracked = true },
     ui = { files_width = 38, files_view = "list", -- or "tree"
            chat_width = 50, syntax = true, word_diff = true },
@@ -176,6 +179,20 @@ DifferAITitle, DifferMeta, DifferRef, DifferKey, DifferError,
 DifferBusy, DifferCode, DifferSnippet, DifferSnippetHit, DifferDir,
 DifferEditTitle, DifferEditAdd, DifferEditDel, DifferEditApplied,
 DifferEditPending.
+
+==============================================================================
+CODEX                                                      *differ-codex*
+
+With `ai.provider = "codex"` the Codex CLI answers instead of Claude Code.
+Every request runs `codex exec --json --sandbox read-only -c
+approval_policy="never"` (resumed threads too), so the commands Codex runs to
+read the repository can never write; a reported file change or MCP tool call
+aborts the request. Answers arrive when Codex finishes. Wherever this help
+says Claude Code, Codex works the same way, except that the edit session
+(change request) runs Codex with a read-only sandbox and `on-request`
+approvals, and continuing it resumes the most recent interactive Codex
+session of the repository (`codex resume --last`). Extra flags go in
+`ai.codex.extra_args`.
 
 ==============================================================================
 SAFETY                                                    *differ-safety*

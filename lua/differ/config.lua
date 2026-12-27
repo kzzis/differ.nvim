@@ -1,5 +1,5 @@
 ---@class DifferConfig
----@field ai { provider: string, read_only: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer } }
+---@field ai { provider: string, read_only: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer } }
 ---@field git { base: string?, include_untracked: boolean }
 ---@field ui { layout: string, files_width: integer, files_view: "list"|"tree", chat_width: integer, syntax: boolean, word_diff: boolean }
 ---@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean }
@@ -10,12 +10,13 @@ local M = {}
 ---@type DifferConfig
 M.defaults = {
   ai = {
-    provider = "claude", -- "claude" | "mock"
+    provider = "claude", -- "claude" | "codex" | "mock"
     read_only = true, -- the AI only reads; changes it proposes are written by differ when you apply them
     max_context_chars = 60000, -- upper bound for the diff sent with a question
     -- files whose diffs are never sent to the AI (matched against the path and the file name)
     exclude = { ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "*.keystore", "secrets/**" },
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
+    codex = { cmd = "codex", model = nil, extra_args = {}, timeout_ms = 300000 },
   },
   git = { base = nil, include_untracked = true }, -- nil: HEAD (or the empty tree before the first commit)
   -- files_view: "list" (name + directory per row) or "tree" (grouped by directory); `t` switches

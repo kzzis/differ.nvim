@@ -59,6 +59,12 @@ local closed_dirs = {}
 
 local reveal_pane -- defined with the pane layout below
 
+--- Name of the AI tool's own UI, for messages ("Claude Code", "Codex").
+local function product()
+  local a = S and S.conv and S.conv.adapter
+  return (a and a.name) or "Claude Code"
+end
+
 local function notify(msg, level)
   vim.notify("[differ] " .. msg, level or vim.log.levels.INFO)
 end
@@ -775,15 +781,15 @@ local function setup_keymaps()
   })
   for _, buf in ipairs(panes) do
     map(buf, "cancel", M.cancel, "cancel the AI request")
-    map(buf, "terminal", M.terminal, "continue in the real Claude Code UI")
+    map(buf, "terminal", M.terminal, "continue in the AI tool's own UI")
   end
   map(b.chat, "open_ref", M.open_ref, "show the referenced code")
   map(b.chat, "apply_edit", M.apply_edit, "apply the proposed change")
   map(b.chat, "reject_edit", M.reject_edit, "reject the proposed change")
   map(b.chat, "apply_all_edits", M.apply_all_edits, "apply all proposed changes of the answer")
   for _, buf in ipairs({ b.chat, b.diff }) do
-    map(buf, "terminal_log", M.terminal_log, "show the last Claude Code output")
-    map(buf, "terminal_edit", function() M.edit(nil, true) end, "continue the Claude Code edit session")
+    map(buf, "terminal_log", M.terminal_log, "show the last output of the AI tool's UI")
+    map(buf, "terminal_edit", function() M.edit(nil, true) end, "continue the edit session")
   end
   map(b.chat, "next_turn", function()
     M.step_turn(1)
@@ -1243,7 +1249,7 @@ function M.explain(question, range)
       notify("Explanation failed: " .. tostring(body), vim.log.levels.WARN)
     end
   end
-  s.explain.handles[key] = s.explain.adapter:send({ prompt = text, question = question, meta = ctx.meta }, {
+  s.explain.handles[key] = s.explain.adapter:send({ prompt = text, question = question, meta = ctx.meta, cwd = s.root }, {
     on_complete = function(resp)
       settle("done", resp.message)
     end,
@@ -1424,7 +1430,7 @@ function M.comment_submit()
   local ctx = { root = s.root, base = s.base }
   local targets = {
     { id = "chat", label = "Chat — ask the AI for the changes (read-only: nothing is edited)" },
-    { id = "code", label = "Claude Code — let it edit the files (it asks before every edit)" },
+    { id = "code", label = product() .. " — let it edit the files (it asks before every edit)" },
     { id = "copy", label = "Copy as Markdown" },
     { id = "file", label = "Save as a Markdown file" },
   }
@@ -1453,13 +1459,13 @@ function M.comment_submit()
       })
       after_sent()
     elseif t.id == "code" then
-      local choices = { "Yes, open Claude Code" }
+      local choices = { "Yes, open " .. product() }
       if M.has_edit_session() then
-        choices = { "Yes, continue the earlier Claude Code session", "Yes, start a new session" }
+        choices = { "Yes, continue the earlier " .. product() .. " session", "Yes, start a new session" }
       end
       choices[#choices + 1] = "Cancel"
       vim.ui.select(choices, {
-        prompt = "Claude Code will be able to edit files in " .. s.root .. " (it asks before every edit). Continue?",
+        prompt = product() .. " will be able to edit files in " .. s.root .. " (it asks before every edit). Continue?",
       }, function(answer)
         if not (answer and answer:find("^Yes") and S == s) then
           return
@@ -1843,7 +1849,7 @@ function M.terminal(opts)
     return false
   end
   if s.term and opts and opts.write then
-    notify("Claude Code is already open in the chat pane; close it first", vim.log.levels.WARN)
+    notify(product() .. " is already open in the chat pane; close it first", vim.log.levels.WARN)
     return false
   end
   if s.term then
@@ -1930,14 +1936,14 @@ function M.terminal(opts)
   vim.api.nvim_set_current_win(win)
   vim.cmd("startinsert")
   if not linked and not (opts and opts.write) then
-    notify("No AI session yet: started a new, separate Claude Code session")
+    notify("No AI session yet: started a new, separate " .. product() .. " session")
   end
   return true
 end
 
 -- The Claude Code session that may edit files: one per repository, remembered while Neovim runs,
 -- so that it can be opened again and continued (its conversation is stored by Claude Code itself).
----@type table<string, string> repository root -> session id
+---@type table<string, string> repository root + tool name -> session id
 local edit_sessions = {}
 
 --- Open the interactive Claude Code session that may edit files (it asks before every edit).
@@ -1948,34 +1954,34 @@ function M.edit(prompt, continue)
   if not s then
     return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
   end
-  local id = continue and edit_sessions[s.root] or nil
+  local key = s.root .. "\n" .. product()
+  local id = continue and edit_sessions[key] or nil
   if continue and not id then
-    return notify("No earlier Claude Code edit session in this repository", vim.log.levels.WARN)
+    return notify("No earlier " .. product() .. " edit session in this repository", vim.log.levels.WARN)
   end
   local resume = id ~= nil
   id = id or require("differ.ai.adapters.claude").new_session_id()
-  local root = s.root
   local launched = M.terminal({
     write = true,
     prompt = prompt,
     session_id = id,
     resume = resume,
     on_exit = function(code)
-      if resume and code ~= 0 and edit_sessions[root] == id then
-        edit_sessions[root] = nil
-        notify("Claude Code could not continue that session; the next one starts fresh", vim.log.levels.WARN)
+      if resume and code ~= 0 and edit_sessions[key] == id then
+        edit_sessions[key] = nil
+        notify(product() .. " could not continue that session; the next one starts fresh", vim.log.levels.WARN)
       end
     end,
   })
   if launched then
-    edit_sessions[root] = id
+    edit_sessions[key] = id
   end
 end
 
 --- Whether an earlier edit session of this repository can be continued.
 ---@return boolean
 function M.has_edit_session()
-  return S ~= nil and edit_sessions[S.root] ~= nil
+  return S ~= nil and edit_sessions[S.root .. "\n" .. product()] ~= nil
 end
 
 --- Show the output of the last Claude Code view in the chat pane (read-only); q goes back to the chat.
@@ -1985,11 +1991,11 @@ function M.terminal_log()
     return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
   end
   if s.term then
-    return notify("Claude Code is running in the chat pane")
+    return notify(product() .. " is running in the chat pane")
   end
   local buf = s.term_log
   if not (buf and vim.api.nvim_buf_is_valid(buf)) then
-    return notify("No Claude Code output yet")
+    return notify("No " .. product() .. " output yet")
   end
   show_chat()
   local win = s.layout.wins.chat
@@ -1997,7 +2003,7 @@ function M.terminal_log()
   layout.close_input(s.layout)
   vim.api.nvim_win_set_buf(win, buf)
   vim.api.nvim_win_set_width(win, math.max(prev_width, math.floor(vim.o.columns * 0.55)))
-  vim.wo[win].winbar = "%#DifferMeta# ◂ q back to the chat %*  Claude Code output"
+  vim.wo[win].winbar = "%#DifferMeta# ◂ q back to the chat %*  " .. product() .. " output"
   s.log_view = { prev_width = prev_width, buf = buf }
   for _, lhs in ipairs({ "q", "<BS>" }) do
     vim.keymap.set("n", lhs, M.terminal_log_close, { buffer = buf, silent = true, nowait = true, desc = "differ: back to the chat" })

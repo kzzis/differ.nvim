@@ -152,7 +152,7 @@ local function relative(path, root)
   return path
 end
 
-local TOOL_TITLE = { Read = "Read", Grep = "Search", Glob = "Find" }
+local TOOL_TITLE = { Read = "Read", Grep = "Search", Glob = "Find", Run = "Run" }
 
 ---@class DifferChatRender
 ---@field lines string[]
