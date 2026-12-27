@@ -121,6 +121,47 @@ describe("api adapter", function()
       assert.is_nil(results[3].content:find("SECRET", 1, true))
     end)
 
+    it("reads the git history through its tools, without excluded files", function()
+      h.git(repo, "add", ".")
+      h.git(repo, "commit", "-q", "-m", "add the loader")
+      canned(1, {
+        stop_reason = "tool_use",
+        content = {
+          { type = "tool_use", id = "t1", name = "git_log", input = vim.empty_dict() },
+          { type = "tool_use", id = "t2", name = "git_file", input = { commit = "HEAD", path = ".env" } },
+        },
+      })
+      canned(2, { stop_reason = "end_turn", content = { { type = "text", text = answer_json("Done") } } })
+      local r = run(new({ history = true }), "q", repo)
+      assert.is_nil(r.err)
+      assert.are.same({ "git_log", "git_file" }, vim.tbl_map(function(t)
+        return t.name
+      end, r.tools))
+      assert.are.equal("Reading the git history", r.status[1])
+      local first = body(1)
+      assert.is_truthy(first.system:find("git_blame", 1, true))
+      assert.are.equal(7, #first.tools)
+      for _, t in ipairs(first.tools) do
+        assert.are.equal("object", t.input_schema.type)
+      end
+      local results = body(2).messages[3].content
+      assert.is_truthy(results[1].content:find("add the loader", 1, true))
+      assert.is_nil(results[1].is_error)
+      assert.is_true(results[2].is_error)
+      assert.is_nil(results[2].content:find("SECRET", 1, true))
+    end)
+
+    it("neither offers nor runs the history tools when ai.history is off", function()
+      canned(1, { stop_reason = "tool_use", content = { { type = "tool_use", id = "t1", name = "git_log", input = vim.empty_dict() } } })
+      canned(2, { stop_reason = "end_turn", content = { { type = "text", text = answer_json("Done") } } })
+      run(new(), "q", repo)
+      assert.are.equal(3, #body(1).tools)
+      assert.is_nil(body(1).system:find("git_log", 1, true))
+      local result = body(2).messages[3].content[1]
+      assert.is_true(result.is_error)
+      assert.is_truthy(result.content:find("Unknown tool", 1, true))
+    end)
+
     it("keeps the conversation for follow-ups and forgets it on reset", function()
       canned(1, { stop_reason = "end_turn", content = { { type = "text", text = answer_json("one") } } })
       canned(2, { stop_reason = "end_turn", content = { { type = "text", text = answer_json("two") } } })
@@ -233,6 +274,16 @@ describe("api adapter", function()
       assert.is_truthy(cfg(1):find("Authorization: Bearer sk-oa", 1, true))
       assert.is_nil(cfg(1):find("anthropic", 1, true))
       assert.is_truthy(table.concat(vim.fn.readfile(fake .. "/1.args"), "\n"):find("api.openai.com", 1, true))
+    end)
+
+    it("offers the history tools as functions", function()
+      canned(1, { choices = { { finish_reason = "stop", message = { role = "assistant", content = answer_json("ok") } } } })
+      run(new({ format = "openai", model = "m", history = true }), "q", repo)
+      local b = body(1)
+      assert.are.equal(7, #b.tools)
+      assert.are.equal("git_log", b.tools[4]["function"].name)
+      assert.are.equal("object", b.tools[4]["function"].parameters.type)
+      assert.is_truthy(b.messages[1].content:find("git_log", 1, true))
     end)
 
     it("works without a key for a local server", function()

@@ -34,8 +34,7 @@ COMMANDS                                                *differ-commands*
 :DifferAsk [scope]    Ask about "hunk" (default), "file" or "all"; with a
                         range, about the selected diff lines.
                         "repo" asks about the repository and its git history,
-                        from any buffer (needs `ai.history`; the "api"
-                        provider has no history tools yet).
+                        from any buffer (needs `ai.history`).
                         In any other buffer of a file in the repository (the
                         source shown in the centre pane, or a file in another
                         tab or window), asks about its code as it is now: the
@@ -209,8 +208,9 @@ With `ai.provider = "api"` differ calls a model over HTTP with curl:
 `"openai"` (any OpenAI-compatible chat completions URL: OpenAI, OpenRouter,
 Ollama, LM Studio; `api.model` is required). The model reads the repository
 only through three tools differ runs itself: read_file, search (git grep) and
-list_files. Paths outside the repository, inside .git or matching
-`ai.exclude` are refused; nothing is written.
+list_files, plus the git history tools with `ai.history`. Paths outside the
+repository, inside .git or matching `ai.exclude` are refused; nothing is
+written.
 
 Credentials: Anthropic reads ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, then the
 profile of `ant auth login`; OpenAI format reads OPENAI_API_KEY (or

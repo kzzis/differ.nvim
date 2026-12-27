@@ -37,13 +37,15 @@ M.INSTRUCTIONS = instructions.text(
 ---@field headers table<string, string>?
 ---@field curl string?
 ---@field timeout_ms integer?
+---@field history boolean? offer the git history tools (ai.history)
 ---@field exclude string[]? files the tools never show (ai.exclude)
 
 --- Neutral tool definitions in the API's format.
 ---@param format string
-function M.tool_defs(format)
+---@param with_history boolean?
+function M.tool_defs(format, with_history)
   local out = {}
-  for _, t in ipairs(tools.DEFS) do
+  for _, t in ipairs(tools.defs(with_history)) do
     if format == "openai" then
       out[#out + 1] = { type = "function", ["function"] = { name = t.name, description = t.description, parameters = t.schema } }
     else
@@ -60,10 +62,11 @@ end
 ---@return table
 function M.body(o, messages, final)
   local schema = instructions.schema(true)
+  local system = o.history and (M.INSTRUCTIONS .. " " .. instructions.HISTORY) or M.INSTRUCTIONS
   if o.format == "openai" then
-    local msgs = { { role = "system", content = M.INSTRUCTIONS } }
+    local msgs = { { role = "system", content = system } }
     vim.list_extend(msgs, messages)
-    local b = { model = o.model, messages = msgs, tools = M.tool_defs("openai") }
+    local b = { model = o.model, messages = msgs, tools = M.tool_defs("openai", o.history) }
     if final then
       b.tool_choice = "none"
     end
@@ -78,9 +81,9 @@ function M.body(o, messages, final)
   local b = {
     model = o.model or M.ANTHROPIC_MODEL,
     max_tokens = o.max_tokens or 16000,
-    system = M.INSTRUCTIONS,
+    system = system,
     messages = messages,
-    tools = M.tool_defs("anthropic"),
+    tools = M.tool_defs("anthropic", o.history),
     cache_control = { type = "ephemeral" }, -- the conversation grows by appending: cache its prefix
   }
   if final then
@@ -215,7 +218,7 @@ function Adapter:send(request, cb)
   local finished, proc, cfg_file = false, nil, nil
   local keep = #self.messages -- on failure the conversation goes back to this point
   local curl = o.curl or "curl"
-  local ctx = { root = request.cwd or vim.uv.cwd(), exclude = o.exclude or {} }
+  local ctx = { root = request.cwd or vim.uv.cwd(), exclude = o.exclude or {}, history = o.history }
 
   local function cleanup()
     if cfg_file then
@@ -279,7 +282,8 @@ function Adapter:send(request, cb)
       if cb.on_status then
         cb.on_status(t.name == "Read" and t.path and ("Reading " .. vim.fs.basename(t.path))
           or t.name == "Grep" and ("Searching" .. (t.pattern and (": " .. t.pattern) or ""))
-          or "Listing files")
+          or t.name == "Glob" and "Listing files"
+          or "Reading the git history")
       end
       tools.run(c.name, c.input, ctx, function(text, is_error)
         if finished then

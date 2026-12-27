@@ -385,11 +385,7 @@ end
 ---@return string text
 ---@return boolean ok
 function M.call(ctx, name, args)
-  local known = false
-  for _, tool in ipairs(M.tools) do
-    known = known or tool.name == name
-  end
-  if not known then
+  if not M.is_tool(name) then
     return "Unknown tool: " .. tostring(name), false
   end
   local ok, res = pcall(M[name], ctx, type(args) == "table" and args or {})
@@ -398,6 +394,73 @@ function M.call(ctx, name, args)
   end
   -- old files may use another encoding, and a cut can split a character: JSON needs valid UTF-8
   return vim.fn.iconv(res, "utf-8", "utf-8"), true
+end
+
+---@param name string
+---@return boolean
+function M.is_tool(name)
+  return vim.iter(M.tools):any(function(tool)
+    return tool.name == name
+  end)
+end
+
+--- How a tool call is shown in the chat.
+---@param name string
+---@param input table
+---@return DifferTool
+function M.describe(name, input)
+  local function text(key)
+    return type(input[key]) == "string" and input[key] ~= "" and input[key] or nil
+  end
+  local lines
+  if type(input.line_start) == "number" then
+    lines = string.format("L%d", input.line_start)
+    if type(input.line_end) == "number" and input.line_end > input.line_start then
+      lines = lines .. string.format("-%d", input.line_end)
+    end
+  end
+  local what = {}
+  for _, v in ipairs({ text("text") or "", text("message") or "", text("commit") or "", lines or "" }) do
+    if v ~= "" then
+      what[#what + 1] = v
+    end
+  end
+  local pattern = #what > 0 and table.concat(what, " ") or nil
+  if not pattern and not text("path") then
+    pattern = "commits"
+  end
+  return { name = name, path = text("path"), pattern = pattern }
+end
+
+--- argv of the MCP server that answers the tools in its own process (ai/history_server.lua).
+---@param ctx DifferHistoryContext
+---@return string[]
+function M.server_command(ctx)
+  local script = vim.api.nvim_get_runtime_file("lua/differ/ai/history_server.lua", false)[1]
+  local exclude = #ctx.exclude > 0 and vim.json.encode(ctx.exclude) or "[]"
+  return { vim.v.progpath, "-u", "NONE", "-i", "NONE", "-n", "-l", vim.fn.fnamemodify(script, ":p"), ctx.root, exclude }
+end
+
+--- Run a tool without blocking the editor: a slow `git log` runs in a process of its own.
+---@param ctx DifferHistoryContext
+---@param name string
+---@param args table?
+---@param cb fun(text: string, ok: boolean) called once, on the main loop
+function M.call_async(ctx, name, args, cb)
+  local input = vim.json.encode({ jsonrpc = "2.0", id = 1, method = "tools/call", params = { name = name, arguments = args or vim.empty_dict() } }) .. "\n"
+  local done = vim.schedule_wrap(function(res)
+    local ok, msg = pcall(vim.json.decode, res.stdout or "", { luanil = { object = true, array = true } })
+    local result = ok and type(msg) == "table" and msg.result
+    if res.code == 0 and result then
+      return cb(result.content[1].text, not result.isError)
+    end
+    local err = vim.trim(res.stderr or "")
+    cb("Reading the git history failed" .. (err ~= "" and (": " .. err) or ""), false)
+  end)
+  local ok, err = pcall(vim.system, M.server_command(ctx), { text = true, stdin = input, timeout = 2 * TIMEOUT_MS }, done)
+  if not ok then
+    done({ code = 1, stderr = tostring(err) })
+  end
 end
 
 return M

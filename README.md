@@ -97,7 +97,7 @@ vim.keymap.set("x", "<leader>da", ":DifferAsk<cr>", { desc = "Differ: ask about 
 
 The buffer's text is sent as it is (unsaved changes included); save it before applying a proposed change to it.
 
-`:DifferAsk repo` asks about the repository and its git history ("when and why did this change?"). Claude Code reads the history through four read-only tools that differ provides (log, show, blame, old versions of files), and Codex by running `git` in its read-only sandbox. The `api` provider has no history tools yet. Turn it off with `ai.history = false` (this removes the tools from Claude Code; Codex can still run `git`).
+`:DifferAsk repo` asks about the repository and its git history ("when and why did this change?"). Claude Code and the `api` provider read the history through four read-only tools that differ provides (log, show, blame, old versions of files), and Codex by running `git` in its read-only sandbox. Turn it off with `ai.history = false` (this removes the tools; Codex can still run `git`).
 
 Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all|repo]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferToggleDiff`, `:DifferZoom`, `:DifferPanes [files] [diff] [chat]`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
 
@@ -141,7 +141,7 @@ Everything works as with Claude Code, with these differences:
 
 ## HTTP APIs
 
-`ai.provider = "api"` talks to a model over HTTP with `curl`. The model cannot see your files, so differ gives it three read-only tools — `read_file`, `search` (`git grep`) and `list_files` — and runs them itself, inside the repository: paths outside it, inside `.git` or matching `ai.exclude` are refused, and nothing is ever written. Answers, references and proposed changes work as with the CLI providers.
+`ai.provider = "api"` talks to a model over HTTP with `curl`. The model cannot see your files, so differ gives it three read-only tools — `read_file`, `search` (`git grep`) and `list_files`, plus the git history tools with `ai.history` — and runs them itself, inside the repository: paths outside it, inside `.git` or matching `ai.exclude` are refused, and nothing is ever written. Answers, references and proposed changes work as with the CLI providers.
 
 Anthropic (the default format):
 

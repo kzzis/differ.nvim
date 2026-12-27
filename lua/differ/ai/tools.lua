@@ -5,6 +5,7 @@
 local navigation = require("differ.navigation")
 local prompt = require("differ.ai.prompt")
 local git = require("differ.git")
+local history = require("differ.git.history")
 
 local M = {}
 
@@ -54,6 +55,16 @@ M.DEFS = {
   },
 }
 
+--- The tools a request offers: the ones above, and with `with_history` those that read the git history.
+---@param with_history boolean?
+function M.defs(with_history)
+  local out = vim.list_extend({}, M.DEFS)
+  for _, t in ipairs(with_history and history.tools or {}) do
+    out[#out + 1] = { name = t.name, description = t.description, schema = t.inputSchema }
+  end
+  return out
+end
+
 --- How a tool call is shown in the chat (the same names as Claude Code's tools).
 ---@param name string
 ---@param input table
@@ -69,6 +80,8 @@ function M.describe(name, input)
     return { name = "Grep", pattern = str(input.pattern), path = str(input.path) }
   elseif name == "list_files" then
     return { name = "Glob", pattern = str(input.glob) }
+  elseif history.is_tool(name) then
+    return history.describe(name, input)
   end
   return { name = tostring(name) }
 end
@@ -88,7 +101,7 @@ end
 --- Run a tool. `cb(text, is_error)` is called once, on the main loop.
 ---@param name string
 ---@param input table
----@param ctx { root: string, exclude: string[] }
+---@param ctx { root: string, exclude: string[], history: boolean? }
 ---@param cb fun(text: string, is_error: boolean)
 function M.run(name, input, ctx, cb)
   input = type(input) == "table" and input or {}
@@ -206,6 +219,12 @@ function M.run(name, input, ctx, cb)
       cb(table.concat(out, "\n"), false)
     end)
     return
+  end
+
+  if ctx.history and history.is_tool(name) then
+    return history.call_async(ctx, name, input, function(text, ok)
+      cb(text, not ok)
+    end)
   end
 
   done("Unknown tool: " .. tostring(name), true)
