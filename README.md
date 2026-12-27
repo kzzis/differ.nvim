@@ -100,11 +100,13 @@ The code stays on screen: only the chat and its question box open, on the right 
 
 The buffer's text is sent as it is (unsaved changes included); save it before applying a proposed change to it.
 
-**Guided tour:** `:DifferTour` asks for the flow of the selected lines (or the cursor line) as a tour. The code window jumps from step to step, across files, with the explanation right under the lines (virtual lines: files are never changed). `<CR>` goes to the next step, `<BS>` back and `q` ends it, only in the buffer of the current step; the chat lists all steps, and `<CR>` there jumps to one. `:DifferTour how is the token refreshed?` asks your own question, `gw` in the chat tours the code you have been asking about, and `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` work from anywhere.
+**Guided tour:** `:DifferTour` asks for the flow of the selected lines (or the cursor line) as a tour. The code window jumps from step to step, across files, with the explanation right under the lines (virtual lines: files are never changed). `<CR>` goes to the next step, `<BS>` back and `q` ends it, only in the buffer of the current step; the chat lists all steps, and `<CR>` there jumps to one. `:DifferTour how is the token refreshed?` asks your own question, `:DifferTour repo in what order are mails sent?` asks about the whole repository wherever the cursor is (no file needs to be open), `gw` in the chat tours the code you have been asking about, and `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` work from anywhere.
+
+An ordinary question about the flow or order of the code ("in what order are mails sent?") gets a tour too, when the AI judges that it asks for one: beside the code it starts by itself, in the review tab the steps wait in the chat. `review.auto_tour = false` keeps tours to `:DifferTour`. Asked where no file is open, `:DifferAsk` and `:DifferTour` are about the repository.
 
 `:DifferAsk repo` asks about the repository and its git history ("when and why did this change?"). Claude Code and the `api` provider read the history through four read-only tools that differ provides (log, show, blame, old versions of files), and Codex by running `git` in its read-only sandbox. Turn it off with `ai.history = false` (this removes the tools; Codex can still run `git`).
 
-Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all|repo]`, `:DifferTour [question]`, `:DifferTourNext`, `:DifferTourPrev`, `:DifferTourEnd`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferToggleDiff`, `:DifferZoom`, `:DifferPanes [files] [diff] [chat]`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
+Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all|repo]`, `:DifferTour [repo] [question]`, `:DifferTourNext`, `:DifferTourPrev`, `:DifferTourEnd`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferToggleDiff`, `:DifferZoom`, `:DifferPanes [files] [diff] [chat]`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
 
 ## Configuration
 
@@ -125,7 +127,7 @@ require("differ").setup({
   },
   git = { base = nil, include_untracked = true }, -- base nil = HEAD
   ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true }, -- files_view: "list" | "tree"
-  review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
+  review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true, auto_tour = true },
   keys = { ... },                 -- set any key to false to disable it
 })
 ```

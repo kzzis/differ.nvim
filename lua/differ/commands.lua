@@ -76,8 +76,18 @@ function M.register()
     desc = "Ask the AI about the hunk/file/all changes, the selected diff lines, or (repo) the repository and its history; in a file buffer: about the selected lines, the cursor line or (file) the whole file",
   })
   cmd("DifferTour", function(o)
+    if o.fargs[1] == "repo" then
+      return session().tour(o.args:match("^%s*repo%s*(.*)$"), nil, "repo")
+    end
     session().tour(o.args, o.range > 0 and { o.line1, o.line2 } or nil)
-  end, { nargs = "*", range = true, desc = "Walk through the code step by step, jumping in the code window (range: starting from these lines)" })
+  end, {
+    nargs = "*",
+    range = true,
+    complete = function(lead, line)
+      return line:match("DifferTour%s+%S*$") and vim.startswith("repo", lead) and { "repo" } or {}
+    end,
+    desc = "Walk through the code step by step, jumping in the code window (range: starting from these lines; repo: anywhere in the repository)",
+  })
   cmd("DifferTourNext", function()
     session().tour_step(1)
   end, { desc = "Go to the next step of the tour (or start it)" })

@@ -1092,7 +1092,7 @@ end
 ---@param range { [1]: integer, [2]: integer }? diff-buffer lines (selection)
 ---@param opts DifferAskOpts?
 function M.ask(scope, range, opts)
-  if scope == "repo" and not config.options.ai.history then
+  if scope == "repo" and not config.options.ai.history and not (opts and opts.tour) then
     return notify("Reading the git history is turned off (ai.history)", vim.log.levels.WARN)
   end
   local s = M.get()
@@ -1230,6 +1230,12 @@ function M.ask_code(buf, range, whole, opts)
   })
 end
 
+---@param buf integer
+---@return boolean
+local function is_file(buf)
+  return vim.bo[buf].buftype == "" and vim.api.nvim_buf_get_name(buf) ~= ""
+end
+
 --- :DifferAsk — in the diff or the file list, about the diff; in any other buffer of a file, about
 --- its code (the selected lines, the cursor line, or with `file` the whole file).
 --- `repo` asks about the repository and its history from anywhere.
@@ -1245,18 +1251,18 @@ function M.ask_command(scope, range, opts)
       M.close()
       s = nil
     end
-    if s or not config.options.ai.history then
+    if s or not (config.options.ai.history or (opts and opts.tour)) then
       if s and vim.api.nvim_get_current_tabpage() ~= s.layout.tab then
         dock_chat()
       end
-      return M.ask("repo")
+      return M.ask("repo", nil, opts)
     end
     return M.open({
       cwd = abs and vim.fs.dirname(abs) or nil,
       allow_empty = true,
       side = true,
       on_open = function()
-        M.ask("repo")
+        M.ask("repo", nil, opts)
       end,
     })
   end
@@ -1285,6 +1291,9 @@ function M.ask_command(scope, range, opts)
     end
     return M.ask(scope or "hunk", nil, opts)
   end
+  if not (range or scope) and not is_file(buf) and (config.options.ai.history or (opts and opts.tour)) then
+    return M.ask_command("repo", nil, opts) -- a start screen, an empty buffer, ...: there is no code to ask about
+  end
   return M.ask_code(buf, range, scope == "file", opts)
 end
 
@@ -1292,9 +1301,10 @@ end
 --- the code window. In the chat pane: about the code the conversation is about.
 ---@param question string? empty: open the question box (Enter sends the default question)
 ---@param range { [1]: integer, [2]: integer }?
-function M.tour(question, range)
+---@param scope "repo"? about the whole repository instead of the code under the cursor
+function M.tour(question, range, scope)
   question = vim.trim(question or "")
-  M.ask_command(nil, range, { tour = true, question = question ~= "" and question or nil })
+  M.ask_command(scope, range, { tour = true, question = question ~= "" and question or nil })
 end
 
 --- Prefix a prompt with what the user did with the proposed edits since the AI last heard
@@ -1358,6 +1368,9 @@ function M.submit(text)
     args.tour = true
     args.prompt = args.prompt .. "\n\n" .. tour.INSTRUCTIONS
     args.label = args.label .. " · tour"
+  elseif cfg.review.auto_tour then
+    args.tour = "auto"
+    args.prompt = args.prompt .. "\n\n" .. tour.AUTO
   end
   local note = s.pending and s.pending.note
   s.pending = nil
@@ -1772,6 +1785,12 @@ local function resolve_ref(s, file)
   return nil, err
 end
 
+--- An ordinary question got a tour: say so without moving the user.
+local function offer_tour()
+  local key = config.options.keys.open_ref
+  notify("The answer has a tour" .. (key and (": " .. key .. " on a step in the chat goes there") or ": see the chat"))
+end
+
 --- Read the code each reference points at, so the chat can show it under the reference.
 ---@param entry DifferEntry
 function M.attach_snippets(entry)
@@ -1790,7 +1809,12 @@ function M.attach_snippets(entry)
         .. (keys.apply_edit and (" (chat: " .. keys.apply_edit .. " apply, " .. (keys.reject_edit or "") .. " reject)") or "")
     )
   end
-  if entry.wants_tour then
+  -- An ordinary question got a tour: it starts by itself beside the code, but never leaves the review.
+  local in_review = vim.api.nvim_get_current_tabpage() == s.layout.tab
+  if entry.tour and entry.wants_tour == "auto" and in_review then
+    offer_tour()
+  end
+  if entry.wants_tour == true or (entry.tour and not in_review) then
     vim.schedule(function()
       if S == s then
         M.tour_ready(entry)
@@ -1999,6 +2023,14 @@ local function open_beside(abs, line, end_line, quiet)
         and vim.api.nvim_win_get_config(w).relative == ""
         and vim.bo[vim.api.nvim_win_get_buf(w)].buftype == ""
     end)
+    if not win then -- a start screen alone beside the chat gives way to the code
+      local others = vim.tbl_filter(function(w)
+        return not layout.pane_of(s.layout, w) and vim.api.nvim_win_get_config(w).relative == ""
+      end, vim.api.nvim_tabpage_list_wins(here))
+      if #others == 1 and vim.bo[vim.api.nvim_win_get_buf(others[1])].buftype == "nofile" then
+        win = others[1]
+      end
+    end
   end
   local buf = vim.fn.bufadd(abs)
   vim.bo[buf].buflisted = true
@@ -2135,6 +2167,9 @@ function M.tour_ready(entry)
   local near = here == s.layout.tab or (win_ok(chat) and vim.api.nvim_win_get_tabpage(chat) == here)
   if near and vim.fn.mode() == "n" and vim.fn.getcmdwintype() == "" then
     return M.tour_goto(entry, 1)
+  end
+  if entry.wants_tour == "auto" then
+    return offer_tour() -- a tour being shown stays
   end
   if s.tour then
     M.tour_end()

@@ -23,7 +23,7 @@ function M.text(access)
     "and must occur exactly once in that file: include enough surrounding lines to make it unique, but keep edits small.",
     "To create a new file, use an empty `old_string` and the whole content as `new_string`.",
     "Only propose edits when the user asks for a change; otherwise leave `edits` empty.",
-    "Only fill `tour` when the user asks for a guided tour of the code; otherwise leave it empty.",
+    "Only fill `tour` when the prompt asks for a guided tour of the code; otherwise leave it empty.",
   }, " ")
 end
 

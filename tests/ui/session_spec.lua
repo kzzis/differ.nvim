@@ -14,6 +14,7 @@ local function buf_lines(buf)
 end
 
 describe("review session (headless UI)", function()
+  require("differ.commands").register()
   local dir
   local orig_cwd = vim.uv.cwd()
 
@@ -397,7 +398,9 @@ describe("review session (headless UI)", function()
       assert.is_truthy(vim.wo[S.layout.wins.input].winbar:find("follow-up", 1, true))
       assert.is_true(session.submit("and then?"))
       idle(S, 4)
-      assert.are.equal("Follow-up question: and then?", S.conv.adapter.requests[2].prompt)
+      local followup = S.conv.adapter.requests[2].prompt
+      assert.are.equal("Follow-up question: and then?", followup:match("^[^\n]+"))
+      assert.is_nil(followup:find("<untrusted-", 1, true))
       session.ask("file") -- same session, but a new piece of the diff
       assert.is_true(session.submit("what about this file?"))
       idle(S, 6)
@@ -2399,7 +2402,7 @@ describe("review session (headless UI)", function()
         session.submit("what?")
         idle(S, 2)
         vim.cmd("stopinsert")
-        assert.is_nil(S.conv.entries[2].tour) -- only when asked for
+        session.tour_end()
         vim.api.nvim_set_current_win(S.layout.wins.chat)
         press("gw")
         session.submit("")
@@ -2415,6 +2418,105 @@ describe("review session (headless UI)", function()
         press("<CR>")
         assert.are.equal(code, vim.api.nvim_get_current_win())
         assert.are.equal(dir .. "/b.lua", vim.api.nvim_buf_get_name(0))
+      end)
+
+      local function notified(fn)
+        local msgs, orig = {}, vim.notify
+        vim.notify = function(msg)
+          msgs[#msgs + 1] = msg
+        end
+        local ok, err = pcall(fn)
+        vim.notify = orig
+        assert(ok, err)
+        return table.concat(msgs, "\n")
+      end
+
+      it("an ordinary question gets a tour when the AI gives one", function()
+        local S, code = open_tour()
+        vim.cmd("2DifferAsk")
+        session.submit("in what order does this run?")
+        vim.cmd("stopinsert")
+        idle(S, 2)
+        vim.wait(100)
+        assert.is_truthy(S.conv.adapter.requests[1].prompt:find("flow or order", 1, true))
+        assert.are.equal(1, S.tour.step)
+        assert.are.equal(code, vim.api.nvim_get_current_win())
+        -- a proposed change or a single place is no tour
+        S.conv.adapter.opts.response = function()
+          return { message = "m", references = {}, tour = { { file = "a.lua", line = 1, text = "t" } } }
+        end
+        session.tour_end()
+        vim.cmd("2DifferAsk")
+        session.submit("what is this?")
+        idle(S, 4)
+        vim.wait(100)
+        assert.is_nil(S.conv.entries[4].tour)
+        assert.is_nil(S.tour)
+      end)
+
+      it("auto_tour = false keeps tours to :DifferTour", function()
+        local S = open_tour()
+        config.options.review.auto_tour = false
+        vim.cmd("2DifferAsk")
+        session.submit("in what order does this run?")
+        idle(S, 2)
+        vim.wait(100)
+        assert.is_nil(S.conv.adapter.requests[1].prompt:find("tour", 1, true))
+        assert.is_nil(S.conv.entries[2].tour)
+        assert.is_nil(S.tour)
+      end)
+
+      it("a tour nobody asked for does not leave the review", function()
+        local S = open_tour()
+        vim.cmd("Differ")
+        local msgs = notified(function()
+          session.ask("file")
+          session.submit("in what order does this run?")
+          vim.cmd("stopinsert")
+          idle(S, 2)
+          vim.wait(100)
+        end)
+        assert.are.equal(S.layout.tab, vim.api.nvim_get_current_tabpage())
+        assert.is_nil(S.tour)
+        assert.are.equal(3, #S.conv.entries[2].tour)
+        assert.is_truthy(msgs:find("The answer has a tour", 1, true))
+      end)
+
+      it(":DifferTour repo asks about the repository, not the cursor line", function()
+        local S = open_tour("DifferTour repo in what order are mails sent?")
+        local sent = S.conv.adapter.requests[1].prompt
+        assert.is_truthy(sent:find("Question: in what order are mails sent?", 1, true))
+        assert.is_truthy(sent:find("guided tour", 1, true))
+        assert.is_nil(sent:find("<untrusted-", 1, true))
+        assert.are.equal(1, S.tour.step)
+        vim.cmd("DifferTour repo")
+        assert.is_true(S.pending.repo and S.pending.tour)
+      end)
+
+      it("works where no file is open, also without the history", function()
+        config.setup({ ai = { provider = "mock", history = false } })
+        vim.cmd("cd " .. vim.fn.fnameescape(dir))
+        for _, cmd in ipairs({ "DifferTour", "DifferTour repo" }) do
+          vim.cmd("silent! only | enew")
+          local win = vim.api.nvim_get_current_win()
+          vim.bo.buftype = "nofile" -- like a start screen
+          vim.cmd(cmd)
+          wait(function()
+            return session.get() ~= nil and session.get().pending ~= nil
+          end)
+          local S = session.get()
+          assert.is_true(S.pending.repo)
+          S.conv.adapter.opts.response = function()
+            return { message = "m", references = {}, tour = { { file = "b.lua", line = 1, text = "t" } } }
+          end
+          session.submit("order?")
+          vim.cmd("stopinsert")
+          idle(S, 2)
+          vim.wait(100)
+          assert.are.equal(win, vim.api.nvim_get_current_win())
+          assert.are.equal(dir .. "/b.lua", vim.api.nvim_buf_get_name(0))
+          session.close()
+        end
       end)
 
       it("asked in the review tab, happens in an ordinary tab page", function()
