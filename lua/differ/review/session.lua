@@ -9,6 +9,7 @@ local context = require("differ.review.context")
 local prompt = require("differ.ai.prompt")
 local nav = require("differ.navigation")
 local explain = require("differ.review.explain")
+local tour = require("differ.review.tour")
 local comments = require("differ.review.comments")
 local edits = require("differ.review.edits")
 local syntax = require("differ.ui.syntax")
@@ -39,6 +40,7 @@ local M = {}
 ---@field files_view "list"|"tree" layout of the file list
 ---@field zoom table<string, boolean>? panes shown before zooming in (set while one pane is shown full screen)
 ---@field side { win: integer? }? the chat is shown beside the code (or hidden there), not in the review tab; win: the code window
+---@field tour { entry: DifferEntry, step: integer, buf: integer?, saved: table[]? }? the guided tour being shown
 ---@field diff_cursor integer[]? cursor of the diff pane when it was last hidden
 ---@field files_map DifferFilesMap? where each file is shown in the file list
 ---@field collapsed table<string, boolean> tree view: closed directories (shared with `closed_dirs[root]`)
@@ -58,6 +60,7 @@ local last_files_view
 ---@type table<string, table<string, boolean>>
 local closed_dirs = {}
 
+local follow_link -- defined with the references below
 local reveal_pane -- defined with the pane layout below
 
 --- Name of the AI tool's own UI, for messages ("Claude Code", "Codex").
@@ -803,7 +806,7 @@ function M.click_chat()
   end
   vim.api.nvim_set_current_win(m.win)
   pcall(vim.api.nvim_win_set_cursor, m.win, { m.line, m.col })
-  M.show_source(link.ref, link.sig)
+  follow_link(link)
 end
 
 local function setup_keymaps()
@@ -946,6 +949,7 @@ local function setup_keymaps()
     M.ask("hunk")
   end, "ask about the hunk")
   map(b.chat, "ask", M.ask_followup, "follow-up question")
+  map(b.chat, "tour", function() M.tour() end, "walk through the code step by step")
   if keys.ask then
     vim.keymap.set("x", keys.ask, function()
       local a, c = vim.fn.line("v"), vim.fn.line(".")
@@ -970,7 +974,9 @@ function M.update_input_bar()
   local keys = config.options.keys
   local buf, win = s.layout.bufs.input, s.layout.wins.input
   local target, placeholder
-  if s.pending then
+  if s.pending and s.pending.tour then
+    target, placeholder = "tour of " .. s.pending.label, tour.DEFAULT_QUESTION
+  elseif s.pending then
     target, placeholder = "about " .. s.pending.label .. (s.pending.note and " (with the note)" or ""), "Type your question…"
   elseif #s.conv.entries > 0 then
     target, placeholder = "follow-up", "Ask a follow-up…"
@@ -1063,10 +1069,29 @@ local function resolve_range(s, range)
   return { file = file, hi = hi, hunk = file.hunks[hi], first = first_row - header, last = last_row - header, first_row = first_row, last_row = last_row }
 end
 
+---@class DifferAskOpts
+---@field tour boolean? ask for a guided tour
+---@field question string? send this right away instead of opening the question box
+
+--- The target of the question is known: type the question, or send the one given.
+---@param s DifferSession
+---@param ctx table
+---@param opts DifferAskOpts?
+local function begin(s, ctx, opts)
+  ctx.tour = opts and opts.tour
+  s.pending = ctx
+  if opts and opts.question then
+    M.submit(opts.question)
+  else
+    focus_input()
+  end
+end
+
 --- Choose what to ask about, then type the question in the box below the chat.
 ---@param scope "hunk"|"selection"|"file"|"all"|"repo" repo: no part of the diff, the repository and its git history
 ---@param range { [1]: integer, [2]: integer }? diff-buffer lines (selection)
-function M.ask(scope, range)
+---@param opts DifferAskOpts?
+function M.ask(scope, range, opts)
   if scope == "repo" and not config.options.ai.history then
     return notify("Reading the git history is turned off (ai.history)", vim.log.levels.WARN)
   end
@@ -1078,8 +1103,7 @@ function M.ask(scope, range)
     return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":DifferCancel") .. ")", vim.log.levels.WARN)
   end
   if scope == "repo" then
-    s.pending = { repo = true, label = "the repository" }
-    return focus_input()
+    return begin(s, { repo = true, label = "the repository" }, opts)
   end
   local lines = range
   if scope == "hunk" and not lines then
@@ -1108,8 +1132,7 @@ function M.ask(scope, range)
       end
     end
   end
-  s.pending = ctx
-  focus_input()
+  begin(s, ctx, opts)
 end
 
 --- Ask a follow-up in the running conversation (no new diff context).
@@ -1148,7 +1171,8 @@ end
 ---@param buf integer? buffer of the file (default: the current one)
 ---@param range { [1]: integer, [2]: integer }? lines of the file (nil: the cursor line)
 ---@param whole boolean? the whole file
-function M.ask_code(buf, range, whole)
+---@param opts DifferAskOpts?
+function M.ask_code(buf, range, whole, opts)
   buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
   local name = vim.api.nvim_buf_get_name(buf)
   local abs = vim.bo[buf].buftype == "" and name ~= "" and nav.realpath(name) or nil
@@ -1182,11 +1206,10 @@ function M.ask_code(buf, range, whole)
     if s.term then
       return notify(product() .. " is open in the chat pane; close it first", vim.log.levels.WARN)
     end
-    s.pending = ctx
     if vim.api.nvim_get_current_tabpage() ~= s.layout.tab then
       dock_chat()
     end
-    focus_input()
+    begin(s, ctx, opts)
   end
 
   local s = M.get()
@@ -1212,7 +1235,8 @@ end
 --- `repo` asks about the repository and its history from anywhere.
 ---@param scope "hunk"|"file"|"all"|"repo"|nil
 ---@param range { [1]: integer, [2]: integer }?
-function M.ask_command(scope, range)
+---@param opts DifferAskOpts?
+function M.ask_command(scope, range, opts)
   local s = M.get()
   if scope == "repo" then
     local name = vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or ""
@@ -1244,18 +1268,33 @@ function M.ask_command(scope, range)
     end
   end
   if s and not scope and (buf == s.layout.bufs.chat or buf == s.layout.bufs.input) then
-    if s.pending then
+    if opts then
+      local ctx = s.pending
+      if not ctx and #s.conv.entries > 0 then
+        ctx = { followup = true, label = "this conversation" }
+      end
+      return begin(s, ctx or { repo = true, label = "the repository" }, opts)
+    elseif s.pending then
       return focus_input()
     end
     return M.ask_followup()
   end
   if own or scope == "all" then
     if range then
-      return M.ask("selection", range)
+      return M.ask("selection", range, opts)
     end
-    return M.ask(scope or "hunk")
+    return M.ask(scope or "hunk", nil, opts)
   end
-  return M.ask_code(buf, range, scope == "file")
+  return M.ask_code(buf, range, scope == "file", opts)
+end
+
+--- :DifferTour — like :DifferAsk, but the answer is a tour through the code, shown step by step in
+--- the code window. In the chat pane: about the code the conversation is about.
+---@param question string? empty: open the question box (Enter sends the default question)
+---@param range { [1]: integer, [2]: integer }?
+function M.tour(question, range)
+  question = vim.trim(question or "")
+  M.ask_command(nil, range, { tour = true, question = question ~= "" and question or nil })
 end
 
 --- Prefix a prompt with what the user did with the proposed edits since the AI last heard
@@ -1278,6 +1317,9 @@ function M.submit(text)
     return false
   end
   text = vim.trim(text or "")
+  if text == "" and s.pending and s.pending.tour then
+    text = tour.DEFAULT_QUESTION
+  end
   if text == "" then
     return false
   end
@@ -1289,7 +1331,7 @@ function M.submit(text)
   local args
   if (s.pending and s.pending.repo) or (not s.pending and #s.conv.entries == 0 and cfg.ai.history) then
     args = { question = text, prompt = prompt.repository({ question = text, root = s.root, base = s.base }), label = "the repository" }
-  elseif s.pending then
+  elseif s.pending and not s.pending.followup then
     local ctx = s.pending
     local built, truncated = prompt.build({
       question = text,
@@ -1312,6 +1354,11 @@ function M.submit(text)
     return false
   end
   args.prompt = with_edit_report(s, args.prompt)
+  if s.pending and s.pending.tour then
+    args.tour = true
+    args.prompt = args.prompt .. "\n\n" .. tour.INSTRUCTIONS
+    args.label = args.label .. " · tour"
+  end
   local note = s.pending and s.pending.note
   s.pending = nil
   vim.api.nvim_buf_set_lines(s.layout.bufs.input, 0, -1, false, { "" })
@@ -1743,7 +1790,13 @@ function M.attach_snippets(entry)
         .. (keys.apply_edit and (" (chat: " .. keys.apply_edit .. " apply, " .. (keys.reject_edit or "") .. " reject)") or "")
     )
   end
-  if config.options.review.follow_references and entry.references and entry.references[1] then
+  if entry.wants_tour then
+    vim.schedule(function()
+      if S == s then
+        M.tour_ready(entry)
+      end
+    end)
+  elseif config.options.review.follow_references and entry.references and entry.references[1] then
     -- the centre pane goes to the first place the answer points at (the cursor stays where it is)
     vim.schedule(function()
       if S == s then
@@ -1934,11 +1987,13 @@ end
 ---@param abs string
 ---@param line integer
 ---@param end_line integer?
-local function open_beside(abs, line, end_line)
+---@param quiet boolean? do not highlight the lines for a moment
+---@return integer? win
+local function open_beside(abs, line, end_line, quiet)
   local s = S
   local win = s.side.win
   local here = vim.api.nvim_get_current_tabpage()
-  if not (win_ok(win) and vim.api.nvim_win_get_tabpage(win) == here) then
+  if not (win_ok(win) and vim.api.nvim_win_get_tabpage(win) == here and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "") then
     win = vim.iter(vim.api.nvim_tabpage_list_wins(here)):find(function(w)
       return not layout.pane_of(s.layout, w)
         and vim.api.nvim_win_get_config(w).relative == ""
@@ -1953,7 +2008,8 @@ local function open_beside(abs, line, end_line)
     if vim.api.nvim_win_get_buf(win) ~= buf then
       local ok, err = pcall(vim.api.nvim_win_set_buf, win, buf)
       if not ok then
-        return notify(tostring(err), vim.log.levels.WARN)
+        notify(tostring(err), vim.log.levels.WARN)
+        return nil
       end
     end
   else
@@ -1963,7 +2019,172 @@ local function open_beside(abs, line, end_line)
   s.side.win = win
   vim.api.nvim_win_set_cursor(win, { nav.clamp_line(line, vim.api.nvim_buf_line_count(buf)), 0 })
   vim.cmd("normal! zvzz")
-  flash(buf, line, end_line)
+  if not quiet then
+    flash(buf, line, end_line)
+  end
+  return win
+end
+
+-- Guided tours ---------------------------------------------------------------------
+
+--- Take the marks and the temporary keys of the current step away.
+---@param t table s.tour
+local function leave_step(t)
+  local buf, saved = t.buf, t.saved
+  t.buf, t.saved = nil, nil
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+    return
+  end
+  tour.clear(buf)
+  for _, m in ipairs(saved or {}) do
+    pcall(vim.keymap.del, "n", m.lhs, { buffer = buf })
+    if m.old then -- the buffer had its own mapping on this key
+      vim.api.nvim_buf_call(buf, function()
+        vim.fn.mapset("n", false, m.old)
+      end)
+    end
+  end
+end
+
+---@param t table s.tour
+---@param buf integer
+local function step_keys(t, buf)
+  local keys = config.options.keys
+  t.buf, t.saved = buf, {}
+  for _, m in ipairs({
+    { keys.tour_next, function() M.tour_step(1) end, "next step of the tour" },
+    { keys.tour_prev, function() M.tour_step(-1) end, "previous step of the tour" },
+    { keys.tour_end, function() M.tour_end() end, "end the tour" },
+  }) do
+    if m[1] then
+      local old = vim.api.nvim_buf_call(buf, function()
+        return vim.fn.maparg(m[1], "n", false, true)
+      end)
+      t.saved[#t.saved + 1] = { lhs = m[1], old = old.buffer == 1 and old or nil }
+      vim.keymap.set("n", m[1], m[2], { buffer = buf, silent = true, nowait = true, desc = "differ: " .. m[3] })
+    end
+  end
+end
+
+--- The tour happens in the ordinary code screen: from the review tab, go to the tab page used
+--- before it (or a new one) and bring the chat along.
+local function go_to_code()
+  if vim.api.nvim_get_current_tabpage() == S.layout.tab then
+    local prev = vim.fn.tabpagenr("#")
+    vim.cmd(prev > 0 and (prev .. "tabnext") or "tabnew")
+  end
+  dock_chat()
+end
+
+--- Show a step of a tour in the code window.
+---@param entry DifferEntry
+---@param i integer
+function M.tour_goto(entry, i)
+  local s = M.get()
+  local step = s and entry.tour and entry.tour[i]
+  if not step then
+    return
+  end
+  if s.tour then
+    leave_step(s.tour)
+    s.tour.entry.tour_at = nil
+  end
+  s.tour = { entry = entry, step = i }
+  entry.tour_at = i
+  local r, err = resolve_ref(s, step.file)
+  if r then
+    go_to_code()
+    local win = open_beside(r.abs, step.line, step.end_line, true)
+    if win then
+      local keys = config.options.keys
+      local hint = {}
+      for _, k in ipairs({
+        { i < #entry.tour and keys.tour_next, "next" },
+        { i > 1 and keys.tour_prev, "back" },
+        { keys.tour_end, "end" },
+      }) do
+        if k[1] then
+          hint[#hint + 1] = k[1] .. " " .. k[2]
+        end
+      end
+      tour.draw(win, step, i, #entry.tour, table.concat(hint, " · "))
+      step_keys(s.tour, vim.api.nvim_win_get_buf(win))
+    end
+  else
+    notify(
+      ("Step %d: %s"):format(i, err == "outside" and ("refused, " .. step.file .. " is outside the repository") or ("file not found: " .. step.file))
+        .. " (:DifferTourNext goes on)",
+      vim.log.levels.WARN
+    )
+  end
+  render_chat()
+end
+
+--- The answer to a tour question arrived: go to the first step, unless the user is busy elsewhere.
+---@param entry DifferEntry
+function M.tour_ready(entry)
+  local s = M.get()
+  if not s then
+    return
+  end
+  if not entry.tour then
+    return notify("The AI answered without steps; see the chat", vim.log.levels.WARN)
+  end
+  local here = vim.api.nvim_get_current_tabpage()
+  local chat = s.layout.wins.chat
+  local near = here == s.layout.tab or (win_ok(chat) and vim.api.nvim_win_get_tabpage(chat) == here)
+  if near and vim.fn.mode() == "n" and vim.fn.getcmdwintype() == "" then
+    return M.tour_goto(entry, 1)
+  end
+  if s.tour then
+    M.tour_end()
+  end
+  s.tour = { entry = entry, step = 0 }
+  notify("The tour is ready: :DifferTourNext starts it")
+end
+
+---@param dir 1|-1
+function M.tour_step(dir)
+  local s = M.get()
+  if not s then
+    return notify("No tour (start one with :DifferTour)")
+  end
+  local t = s.tour
+  if not t then -- the last tour of the conversation, from its start
+    for i = #s.conv.entries, 1, -1 do
+      if s.conv.entries[i].tour then
+        return M.tour_goto(s.conv.entries[i], 1)
+      end
+    end
+    return notify("No tour (start one with :DifferTour)")
+  end
+  local i = t.step + dir
+  if i < 1 then
+    return notify("This is the first step")
+  elseif i > #t.entry.tour then
+    return notify("This was the last step" .. (config.options.keys.tour_end and (" (" .. config.options.keys.tour_end .. " ends the tour)") or ""))
+  end
+  M.tour_goto(t.entry, i)
+end
+
+function M.tour_end()
+  local t = S and S.tour
+  if not t then
+    return
+  end
+  leave_step(t)
+  t.entry.tour_at = nil
+  S.tour = nil
+  render_chat()
+end
+
+--- Go where a link in the chat points: a step of a tour, or a code location.
+---@param link DifferChatLink
+function follow_link(link)
+  if link.tour then
+    return M.tour_goto(link.tour.entry, link.tour.step)
+  end
+  M.show_source(link.ref, link.sig)
 end
 
 --- Show the code a reference points at in the centre pane, or beside the chat in the code window. Every path from the AI is validated.
@@ -2082,7 +2303,7 @@ function M.open_ref()
   if not link then
     return notify("No code location on this line")
   end
-  M.show_source(link.ref, link.sig)
+  follow_link(link)
 end
 
 --- Continue the conversation in the real Claude Code UI, shown in the chat pane.
@@ -2290,6 +2511,7 @@ end
 --- Forget the conversation and start a new one.
 function M.reset_chat()
   if S then
+    M.tour_end()
     S.edit_events = {}
     S.conv:reset()
   end
@@ -2608,6 +2830,7 @@ function M.close()
   if not cur then
     return
   end
+  M.tour_end()
   M.back() -- remove the temporary key mapping from the shown file's buffer
   S = nil
   vim.api.nvim_clear_autocmds({ group = augroup })

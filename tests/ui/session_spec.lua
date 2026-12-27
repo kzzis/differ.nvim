@@ -368,7 +368,7 @@ describe("review session (headless UI)", function()
       session.submit_input()
       idle(S, 2)
       local chat = table.concat(buf_lines(S.layout.bufs.chat), "\n")
-      assert.is_truthy(chat:find("💻  a.lua:1", 1, true))
+      assert.is_truthy(chat:find("󰌢  a.lua:1", 1, true))
       assert.is_truthy(chat:find("Mock answer to: why this change?", 1, true))
       assert.is_truthy(chat:find("↪ a.lua:1  mock reference", 1, true))
       assert.are.same({ "" }, buf_lines(S.layout.bufs.input)) -- the box is cleared
@@ -2283,6 +2283,151 @@ describe("review session (headless UI)", function()
           return session.get() ~= nil and session.get() ~= S and session.get().pending ~= nil
         end)
         assert.are.equal("z.lua:1", session.get().pending.label)
+      end)
+    end)
+
+    describe("tour", function()
+      local function open_tour(cmd, steps)
+        config.setup({ ai = { provider = "mock" } })
+        vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/a.lua"))
+        vim.cmd("silent! only")
+        local code = vim.api.nvim_get_current_win()
+        vim.cmd("DifferAsk")
+        wait(function()
+          return session.get() ~= nil and session.get().pending ~= nil
+        end)
+        vim.cmd("stopinsert")
+        local S = session.get()
+        S.pending = nil
+        S.conv.adapter.opts.response = function()
+          return { message = "Summary.", references = {}, tour = steps or {
+            { file = "a.lua", line = 2, end_line = 4, text = "It starts here." },
+            { file = "b.lua", line = 1, text = "Then goes to b." },
+            { file = "../secret", line = 1, text = "never" },
+          } }
+        end
+        vim.api.nvim_set_current_win(code)
+        if cmd then
+          vim.cmd(cmd)
+          idle(S, 2)
+          vim.wait(100)
+        end
+        return S, code
+      end
+      local ns = require("differ.review.tour").ns
+      local function shown(buf)
+        local text = {}
+        for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+          for _, l in ipairs(m[4].virt_lines or {}) do
+            for _, chunk in ipairs(l) do
+              text[#text + 1] = chunk[1]
+            end
+          end
+        end
+        return table.concat(text)
+      end
+      local function press(keys)
+        vim.api.nvim_feedkeys(vim.keycode(keys), "mtx", false)
+      end
+
+      it("jumps through the steps in the code window, and leaves nothing behind", function()
+        local S, code = open_tour("2,4DifferTour explain the flow")
+        local a = vim.api.nvim_win_get_buf(code)
+        local before = vim.api.nvim_buf_get_lines(a, 0, -1, false)
+        local sent = S.conv.adapter.requests[1].prompt
+        assert.is_truthy(sent:find("guided tour", 1, true))
+        assert.is_truthy(sent:find("L2 2", 1, true))
+        assert.are.equal(code, vim.api.nvim_get_current_win())
+        assert.are.same({ 2, 0 }, vim.api.nvim_win_get_cursor(code))
+        assert.is_truthy(shown(a):find("It starts here.", 1, true))
+        assert.is_truthy(table.concat(buf_lines(S.layout.bufs.chat), "\n"):find("▶ 1. a.lua:2-4", 1, true))
+        press("<CR>")
+        assert.are.equal(dir .. "/b.lua", vim.api.nvim_buf_get_name(0))
+        assert.is_truthy(shown(0):find("Then goes to b.", 1, true))
+        assert.are.equal("", shown(a))
+        assert.are.equal("", vim.api.nvim_buf_call(a, function()
+          return vim.fn.maparg("<CR>", "n")
+        end))
+        press("<BS>")
+        assert.are.equal(a, vim.api.nvim_get_current_buf())
+        press("q")
+        assert.is_nil(S.tour)
+        assert.are.equal("", shown(a))
+        assert.are.equal("", vim.fn.maparg("q", "n"))
+        assert.are.same(before, vim.api.nvim_buf_get_lines(a, 0, -1, false))
+        assert.is_false(vim.bo[a].modified)
+        vim.cmd("DifferTourNext") -- the last tour again
+        assert.are.equal(1, S.tour.step)
+        session.close()
+        assert.are.equal("", shown(a))
+      end)
+
+      it("gives a mapping of the buffer back, and refuses steps outside the repository", function()
+        local S, code = open_tour()
+        local a = vim.api.nvim_win_get_buf(code)
+        vim.keymap.set("n", "q", "<Nop>", { buffer = a, desc = "mine" })
+        vim.cmd("2DifferTour go")
+        idle(S, 2)
+        vim.wait(100)
+        assert.are_not.equal("mine", vim.fn.maparg("q", "n", false, true).desc)
+        vim.cmd("DifferTourNext")
+        assert.are.equal("mine", vim.api.nvim_buf_call(a, function()
+          return vim.fn.maparg("q", "n", false, true).desc
+        end))
+        local msgs, orig = {}, vim.notify
+        vim.notify = function(m)
+          msgs[#msgs + 1] = m
+        end
+        vim.cmd("DifferTourNext")
+        vim.notify = orig
+        assert.is_truthy(msgs[1]:find("outside the repository", 1, true))
+        assert.are.equal(dir .. "/b.lua", vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(code)))
+      end)
+
+      it("opens the question box without a question; Enter sends the default one", function()
+        local S = open_tour()
+        vim.cmd("2DifferTour")
+        assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+        assert.is_true(session.submit(""))
+        idle(S, 2)
+        assert.are.equal(require("differ.review.tour").DEFAULT_QUESTION, S.conv.entries[1].text)
+      end)
+
+      it("from the chat, tours the code of the conversation; a step there can be opened", function()
+        local S, code = open_tour()
+        vim.cmd("2DifferAsk")
+        session.submit("what?")
+        idle(S, 2)
+        vim.cmd("stopinsert")
+        assert.is_nil(S.conv.entries[2].tour) -- only when asked for
+        vim.api.nvim_set_current_win(S.layout.wins.chat)
+        press("gw")
+        session.submit("")
+        idle(S, 4)
+        assert.is_truthy(S.conv.adapter.requests[2].prompt:find("Follow-up question", 1, true))
+        vim.cmd("stopinsert")
+        vim.api.nvim_set_current_win(S.layout.wins.chat)
+        for l, text in ipairs(buf_lines(S.layout.bufs.chat)) do
+          if text:find("2. b.lua:1", 1, true) then
+            vim.api.nvim_win_set_cursor(0, { l, 0 })
+          end
+        end
+        press("<CR>")
+        assert.are.equal(code, vim.api.nvim_get_current_win())
+        assert.are.equal(dir .. "/b.lua", vim.api.nvim_buf_get_name(0))
+      end)
+
+      it("asked in the review tab, happens in an ordinary tab page", function()
+        local S = open_tour()
+        vim.cmd("Differ")
+        vim.api.nvim_set_current_win(S.layout.wins.diff)
+        session.step_hunk(1)
+        vim.cmd("DifferTour go")
+        idle(S, 2)
+        vim.wait(100)
+        assert.are_not.equal(S.layout.tab, vim.api.nvim_get_current_tabpage())
+        assert.are.equal(dir .. "/a.lua", vim.api.nvim_buf_get_name(0))
+        assert.are.equal(1, S.tour.step)
       end)
     end)
 

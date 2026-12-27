@@ -1,7 +1,7 @@
 ---@class DifferConfig
 ---@field ai { provider: string, read_only: boolean, history: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, api: DifferApiOptions }
 ---@field git { base: string?, include_untracked: boolean }
----@field ui { layout: string, files_width: integer, files_view: "list"|"tree", chat_width: integer, syntax: boolean, word_diff: boolean }
+---@field ui { layout: string, files_width: integer, files_view: "list"|"tree", chat_width: integer, syntax: boolean, word_diff: boolean, icons: table<string, string> }
 ---@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean }
 ---@field keys table<string, string|false> buffer-local keymaps of the review UI (false disables)
 
@@ -37,7 +37,15 @@ M.defaults = {
   },
   git = { base = nil, include_untracked = true }, -- nil: HEAD (or the empty tree before the first commit)
   -- files_view: "list" (name + directory per row) or "tree" (grouped by directory); `t` switches
-  ui = { layout = "three-pane", files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true },
+  ui = { layout = "three-pane", files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true,
+    -- Nerd Font icons; set your own text for a font without them
+    icons = {
+      user = "󰌢", -- nf-md-laptop
+      ai = "󰚩", -- nf-md-robot
+      tour = "󰆋", -- nf-md-compass
+      note = "󰌵", -- nf-md-lightbulb
+    },
+  },
   review = { persist = false, auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
   -- Buffer-local keys. Pane movement is left to Vim (<C-w>...) and your own window mappings.
   keys = {
@@ -63,6 +71,10 @@ M.defaults = {
     prev_turn = "[[",
     input_submit = "<CR>", -- question box: send (insert and normal mode)
     input_newline = "<C-j>", -- question box: new line
+    tour = "gw", -- chat pane: walk through the code the conversation is about, step by step (:DifferTour)
+    tour_next = "<CR>", -- code window, only while a tour is shown there: next step
+    tour_prev = "<BS>", -- previous step
+    tour_end = "q", -- end the tour
     explain = "K", -- diff: ask why this hunk was implemented this way (a box with the default question; Enter sends it, or edit it first)
     explain_quick = "gK", -- diff: same, with the default question and no box
     explain_toggle = "gh", -- diff: show / hide the notes

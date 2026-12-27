@@ -23,6 +23,7 @@
 ---@field message string Markdown answer
 ---@field references DifferReference[]
 ---@field edits DifferProposedEdit[]? proposed changes (untrusted: validated before they are applied)
+---@field tour table[]? steps of a guided tour: { file, line, end_line?, text } (untrusted)
 ---@field session_id string?
 ---@field cost_usd number?
 

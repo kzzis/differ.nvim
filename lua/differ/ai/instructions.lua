@@ -23,6 +23,7 @@ function M.text(access)
     "and must occur exactly once in that file: include enough surrounding lines to make it unique, but keep edits small.",
     "To create a new file, use an empty `old_string` and the whole content as `new_string`.",
     "Only propose edits when the user asks for a change; otherwise leave `edits` empty.",
+    "Only fill `tour` when the user asks for a guided tour of the code; otherwise leave it empty.",
   }, " ")
 end
 
@@ -82,6 +83,15 @@ function M.schema(strict)
         description = opt({ type = "string" }),
       }, { "file", "old_string", "new_string" }),
     },
+    tour = {
+      type = "array",
+      items = object({
+        file = { type = "string" },
+        line = { type = "integer" },
+        end_line = opt({ type = "integer" }),
+        text = { type = "string" },
+      }, { "file", "line", "text" }),
+    },
   }, { "message", "references" })
 end
 
@@ -94,7 +104,7 @@ function M.parse(text)
   local body = vim.trim(text):match("^```%w*\n(.-)\n?```$") or text
   local ok, decoded = pcall(vim.json.decode, body, { luanil = { object = true, array = true } })
   if ok and type(decoded) == "table" and type(decoded.message) == "string" then
-    return { message = decoded.message, references = decoded.references or {}, edits = decoded.edits }
+    return { message = decoded.message, references = decoded.references or {}, edits = decoded.edits, tour = decoded.tour }
   end
   return { message = text, references = {} }
 end

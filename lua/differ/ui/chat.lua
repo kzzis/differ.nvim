@@ -1,3 +1,4 @@
+local config = require("differ.config")
 local references = require("differ.ai.references")
 local edits = require("differ.review.edits")
 local syntax = require("differ.ui.syntax")
@@ -32,6 +33,9 @@ function M.setup_highlights()
     DifferCommentLine = "CursorLine",
     DifferExplain = "DiagnosticHint",
     DifferExplainTitle = "DiagnosticInfo",
+    DifferTour = "DiagnosticHint",
+    DifferTourTitle = "DiagnosticInfo",
+    DifferTourLine = "CursorLine",
     DifferEditTitle = "Title",
     DifferEditAdd = "DiffAdd",
     DifferEditDel = "DiffDelete",
@@ -179,6 +183,7 @@ local TOOL_TITLE = {
 ---@field e integer end byte (exclusive)
 ---@field ref { file: string, line: integer, end_line: integer?, side: string? }
 ---@field sig string? signature of the changes when the answer was written
+---@field tour { entry: DifferEntry, step: integer }? a step of a guided tour
 
 --- Pure: conversation -> buffer content.
 ---@param conv { entries: DifferEntry[], root: string? }
@@ -187,6 +192,7 @@ local TOOL_TITLE = {
 ---@return DifferChatRender
 function M.render(conv, keys, opts)
   keys = keys or {}
+  local icons = config.options.ui.icons
   local width = (opts and opts.width) or 80
   local r = { lines = {}, marks = {}, bands = {}, refmap = {}, bars = {}, turns = {}, links = {}, editmap = {} }
   local function push(text)
@@ -237,7 +243,7 @@ function M.render(conv, keys, opts)
 
   for ei, e in ipairs(conv.entries) do
     if e.role == "user" then
-      local head = "💻"
+      local head = icons.user
       local row = push(head .. (e.label and ("  " .. e.label) or ""))
       r.turns[#r.turns + 1] = row + 1
       mark(row, 0, #head, "DifferUserTitle")
@@ -252,8 +258,8 @@ function M.render(conv, keys, opts)
       end
       push("")
     else
-      local row = push("🤖")
-      mark(row, 0, #"🤖", "DifferAITitle")
+      local row = push(icons.ai)
+      mark(row, 0, #icons.ai, "DifferAITitle")
       if e.tools and #e.tools > 0 then
         local groups, order = {}, {}
         for _, t in ipairs(e.tools) do
@@ -359,6 +365,34 @@ function M.render(conv, keys, opts)
         end
       elseif not e.done then
         mark(push("…"), 0, 3, "DifferMeta")
+      end
+      if e.tour then
+        push("")
+        local title = icons.tour .. " Tour"
+        local head = title .. (keys.open_ref and ("  " .. keys.open_ref .. " go to the step") or "")
+        local hrow = push(head)
+        mark(hrow, 0, #title, "DifferToolTitle")
+        mark(hrow, #title, #head, "DifferMeta")
+        for k, step in ipairs(e.tour) do
+          local prefix = (e.tour_at == k and "▶ " or "  ") .. k .. ". "
+          local loc = step.file .. ":" .. step.line .. (step.end_line and ("-" .. step.end_line) or "")
+          local rows = { prefix .. loc }
+          for _, l in ipairs(split(step.text)) do
+            rows[#rows + 1] = "     " .. l
+          end
+          for n, text in ipairs(rows) do
+            local row2 = push(text)
+            if n == 1 then
+              mark(row2, 0, #prefix, e.tour_at == k and "DifferBusy" or "DifferMeta")
+              mark(row2, #prefix, #text, "DifferRef")
+            end
+            r.links[#r.links + 1] = {
+              row = row2, s = 0, e = #text, sig = e.sig,
+              ref = { file = step.file, line = step.line, end_line = step.end_line },
+              tour = { entry = e, step = k },
+            }
+          end
+        end
       end
       if e.edits and #e.edits > 0 then
         push("")

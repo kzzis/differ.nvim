@@ -2,6 +2,8 @@
 --- Notes are virtual lines only: the source, the git index and the diff text are never touched.
 --- A note belongs to the CONTENT of a hunk (its key), so it can never end up on other lines after
 --- the changes are reloaded: when the hunk changes, its note is dropped.
+local config = require("differ.config")
+
 local M = {}
 
 M.ns = vim.api.nvim_create_namespace("differ-explain")
@@ -121,7 +123,7 @@ end
 ---@param width integer
 ---@return table[] virt_lines
 function M.virt_lines(note, width)
-  local title = note.first and "💡 Why these lines" or "💡 Why this change"
+  local title = config.options.ui.icons.note .. (note.first and " Why these lines" or " Why this change")
   local body, group = {}, "DifferExplain"
   if note.state == "pending" then
     title = title .. "  …thinking"
