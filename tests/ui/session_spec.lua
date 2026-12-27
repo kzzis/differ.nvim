@@ -404,14 +404,22 @@ describe("review session (headless UI)", function()
       assert.is_truthy(S.conv.adapter.requests[3].prompt:find("<untrusted-diff>", 1, true))
     end)
 
-    it("explains how to start when there is no target yet, and ignores empty input", function()
-      local S = open_mock()
+    it("explains how to start when there is no target yet (ai.history off), and ignores empty input", function()
+      local S = open_with({ provider = "mock", history = false })
       local msgs = capture_notify(function()
         assert.is_false(session.submit("hello"))
       end)
       assert.is_truthy(msgs[1]:find("Choose what to ask about first", 1, true))
       assert.is_false(session.submit("   "))
       assert.are.equal(0, #S.conv.entries)
+    end)
+
+    it("asks about the repository and its history when there is no target yet", function()
+      local S = open_mock()
+      assert.is_false(session.submit("   "))
+      assert.is_true(session.submit("why was a.lua added?"))
+      idle(S, 2)
+      assert.is_truthy(S.conv.adapter.requests[1].prompt:find("its history", 1, true))
     end)
 
     it("refuses a second question while the AI is answering", function()
@@ -2045,7 +2053,18 @@ describe("review session (headless UI)", function()
     end)
   end)
 
-  it("does nothing for a clean repository", function()
+  it("opens a clean repository to ask about its history", function()
+    h.git(dir, "checkout", "-q", "--", "a.lua")
+    os.remove(dir .. "/c.lua")
+    session.open()
+    wait(function()
+      return session.get() ~= nil
+    end)
+    assert.are.equal("No changes", buf_lines(session.get().layout.bufs.diff)[1])
+  end)
+
+  it("does nothing for a clean repository with ai.history off", function()
+    config.setup({ ai = { history = false } })
     h.git(dir, "checkout", "-q", "--", "a.lua")
     os.remove(dir .. "/c.lua")
     local tabs = #vim.api.nvim_list_tabpages()
@@ -2055,5 +2074,422 @@ describe("review session (headless UI)", function()
     end)
     assert.is_nil(session.get())
     assert.are.equal(tabs, #vim.api.nvim_list_tabpages())
+  end)
+
+  describe("asking about code outside the diff", function()
+    local function open_mock()
+      config.setup({ ai = { provider = "mock" } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      return session.get()
+    end
+    local function idle(S, entries)
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == entries
+      end)
+    end
+
+    it("asks about the selected lines of a source shown in the centre pane", function()
+      local S = open_mock()
+      session.show_source({ file = "b.lua", line = 1 }) -- unchanged file: shown as it is
+      local win = S.layout.wins.diff
+      local buf = vim.api.nvim_win_get_buf(win)
+      assert.are_not.equal(S.layout.bufs.diff, buf)
+      assert.is_truthy(vim.fn.maparg("a", "x", false, true).buffer == 1)
+      session.ask_code(buf, { 1, 1 })
+      assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+      assert.are.equal("b.lua:1", S.pending.label)
+      assert.is_true(session.submit("rename x"))
+      idle(S, 2)
+      local sent = S.conv.adapter.requests[1].prompt
+      assert.is_truthy(sent:find("<untrusted-code>", 1, true))
+      assert.is_truthy(sent:find("L1 x", 1, true))
+      assert.is_truthy(sent:find("line 1 of b.lua", 1, true))
+      assert.is_nil(sent:find("<untrusted-diff>", 1, true))
+      session.back() -- the temporary keys go away with the view
+      assert.are.same({}, vim.api.nvim_buf_call(buf, function()
+        return vim.fn.maparg("a", "x", false, true)
+      end))
+    end)
+
+    it(":DifferAsk with a range in an ordinary buffer asks about those lines", function()
+      local S = open_mock()
+      vim.cmd("tabnew " .. vim.fn.fnameescape(dir .. "/a.lua"))
+      local here = vim.api.nvim_get_current_tabpage()
+      vim.cmd("2,4DifferAsk")
+      assert.are.equal(here, vim.api.nvim_get_current_tabpage()) -- the chat comes to the code
+      assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+      assert.are.equal("a.lua:2-4", S.pending.label)
+      assert.is_true(session.submit("what do these do?"))
+      idle(S, 2)
+      local sent = S.conv.adapter.requests[1].prompt
+      assert.is_truthy(sent:find("L2 2\nL3 3\nL4 4"))
+      assert.is_nil(sent:find("L5 ", 1, true))
+    end)
+
+    it("opens the chat beside the code when needed, even in a clean repository", function()
+      h.git(dir, "checkout", "-q", "--", "a.lua")
+      os.remove(dir .. "/c.lua")
+      config.setup({ ai = { provider = "mock" } })
+      vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/a.lua"))
+      vim.api.nvim_win_set_cursor(0, { 3, 0 })
+      vim.cmd("DifferAsk")
+      wait(function()
+        return session.get() ~= nil and session.get().pending ~= nil
+      end)
+      local S = session.get()
+      assert.are.equal("a.lua:3", S.pending.label)
+      assert.are.equal("No changes", buf_lines(S.layout.bufs.diff)[1])
+      assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+    end)
+
+    describe("beside the code", function()
+      local code, tab, tabs
+      local function wins()
+        return vim.api.nvim_tabpage_list_wins(0)
+      end
+      local function ask(cmd)
+        config.setup({ ai = { provider = "mock" } })
+        vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/a.lua"))
+        vim.cmd("silent! only")
+        code, tab, tabs = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_tabpage(), #vim.api.nvim_list_tabpages()
+        vim.cmd(cmd or "2,4DifferAsk")
+        wait(function()
+          return session.get() ~= nil and session.get().pending ~= nil
+        end)
+        return session.get()
+      end
+      local function press(keys)
+        vim.api.nvim_feedkeys(vim.keycode(keys), "mtx", false)
+      end
+
+      it("keeps the tab page and the code window, and adds only the chat on the right", function()
+        local S = ask()
+        assert.are.equal(tabs, #vim.api.nvim_list_tabpages())
+        assert.are.equal(tab, vim.api.nvim_get_current_tabpage())
+        assert.are.equal(3, #wins()) -- code, chat, question box
+        assert.are.equal(dir .. "/a.lua", vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(code)))
+        assert.is_true(vim.api.nvim_win_get_position(S.layout.wins.chat)[2] > vim.api.nvim_win_get_position(code)[2])
+        assert.is_truthy(table.concat(buf_lines(S.layout.bufs.chat), "\n"):find("Ask about the code", 1, true))
+        assert.is_true(session.submit("what?"))
+        idle(S, 2)
+        assert.are.equal(dir .. "/a.lua", vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(code))) -- following never moves the code
+        session.close()
+        assert.are.same({ code }, wins())
+      end)
+
+      it("q hides the chat and keeps the conversation; asking again shows it", function()
+        local S = ask()
+        session.submit("one")
+        idle(S, 2)
+        vim.cmd("stopinsert")
+        vim.api.nvim_set_current_win(S.layout.wins.chat)
+        press("q")
+        assert.are.same({ code }, wins())
+        assert.are.equal(code, vim.api.nvim_get_current_win())
+        vim.cmd("1DifferAsk")
+        assert.are.equal(S, session.get())
+        assert.are.equal(2, #S.conv.entries)
+        assert.are.equal(3, #wins())
+        vim.cmd("DifferToggleChat")
+        assert.are.same({ code }, wins())
+        vim.cmd("DifferToggleChat")
+        assert.are.equal(3, #wins())
+      end)
+
+      it("closing the chat window or the question box with :q does not break asking again", function()
+        local S = ask()
+        vim.cmd("stopinsert")
+        vim.api.nvim_win_close(S.layout.wins.chat, true)
+        wait(function()
+          return #wins() == 1
+        end)
+        vim.api.nvim_set_current_win(code)
+        vim.cmd("2DifferAsk")
+        assert.are.equal(3, #wins())
+        vim.api.nvim_win_close(S.layout.wins.input, true)
+        vim.api.nvim_set_current_win(code)
+        vim.cmd("3DifferAsk")
+        assert.are.equal(3, #wins())
+        assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+      end)
+
+      it("opens a reference in the code window", function()
+        local S = ask()
+        session.show_source({ file = "b.lua", line = 1 }, nil, { focus = false })
+        assert.are.equal(dir .. "/a.lua", vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(code)))
+        session.show_source({ file = "b.lua", line = 1 })
+        assert.are.equal(tab, vim.api.nvim_get_current_tabpage())
+        assert.are.equal(code, vim.api.nvim_get_current_win())
+        assert.are.equal(dir .. "/b.lua", vim.api.nvim_buf_get_name(0))
+        assert.are.equal("", vim.fn.maparg("q", "n")) -- an ordinary window: no temporary keys
+        assert.are.equal(3, #wins())
+        session.show_source({ file = "../outside.lua", line = 1 })
+        assert.are.equal(dir .. "/b.lua", vim.api.nvim_buf_get_name(0))
+        assert.is_nil(S.layout.tab)
+      end)
+
+      it(":Differ opens the review tab with the same conversation, and asking from code brings the chat back", function()
+        local S = ask()
+        session.submit("one")
+        idle(S, 2)
+        vim.cmd("stopinsert")
+        vim.cmd("Differ")
+        assert.are.equal(S, session.get())
+        assert.are.equal(S.layout.tab, vim.api.nvim_get_current_tabpage())
+        assert.are.equal(4, #wins())
+        assert.are.equal(1, #vim.api.nvim_tabpage_list_wins(tab))
+        assert.is_truthy(buf_lines(S.layout.bufs.files)[1]:find("Changes", 1, true))
+        vim.api.nvim_set_current_tabpage(tab)
+        vim.cmd("2DifferAsk")
+        assert.are.equal(tab, vim.api.nvim_get_current_tabpage())
+        assert.are.equal(3, #wins())
+        assert.are.equal(2, #vim.api.nvim_tabpage_list_wins(S.layout.tab)) -- files, diff
+        vim.cmd("stopinsert")
+        vim.api.nvim_set_current_tabpage(S.layout.tab) -- asking there takes the chat back
+        vim.api.nvim_set_current_win(S.layout.wins.diff)
+        session.step_hunk(1)
+        session.ask("hunk")
+        assert.are.equal(S.layout.tab, vim.api.nvim_get_current_tabpage())
+        assert.are.equal(4, #wins())
+      end)
+
+      it("survives closing the review tab while the chat is beside the code", function()
+        local S = ask()
+        vim.cmd("stopinsert")
+        vim.cmd("Differ")
+        vim.api.nvim_set_current_tabpage(tab)
+        vim.cmd("2DifferAsk")
+        vim.cmd("stopinsert")
+        vim.cmd(vim.api.nvim_tabpage_get_number(S.layout.tab) .. "tabclose")
+        assert.are.equal(S, session.get())
+        assert.is_nil(S.layout.tab)
+        vim.cmd("Differ")
+        assert.are.equal(4, #wins())
+      end)
+
+      it("a hidden chat about another repository gives way to the file's own", function()
+        local S = ask()
+        vim.cmd("stopinsert")
+        vim.api.nvim_set_current_win(S.layout.wins.chat)
+        press("q")
+        local other = h.repo()
+        h.write(other, "z.lua", "z\n")
+        vim.cmd("edit " .. vim.fn.fnameescape(other .. "/z.lua"))
+        vim.cmd("DifferAsk")
+        wait(function()
+          return session.get() ~= nil and session.get() ~= S and session.get().pending ~= nil
+        end)
+        assert.are.equal("z.lua:1", session.get().pending.label)
+      end)
+    end)
+
+    it(":DifferAsk repo asks about the repository from any buffer, open or not", function()
+      local S = open_mock()
+      vim.cmd("tabnew " .. vim.fn.fnameescape(dir .. "/b.lua"))
+      local here = vim.api.nvim_get_current_tabpage()
+      vim.cmd("DifferAsk repo")
+      assert.are.equal(here, vim.api.nvim_get_current_tabpage())
+      assert.is_true(S.pending.repo)
+      assert.is_true(session.submit("when did this change?"))
+      idle(S, 2)
+      local sent = S.conv.adapter.requests[1].prompt
+      assert.is_truthy(sent:find("its history", 1, true))
+      assert.is_nil(sent:find("<untrusted-", 1, true))
+      session.close()
+
+      vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/b.lua"))
+      vim.cmd("DifferAsk repo")
+      wait(function()
+        return session.get() ~= nil and session.get().pending ~= nil
+      end)
+      assert.is_true(session.get().pending.repo)
+    end)
+
+    it(":DifferAsk file asks about the whole file; excluded and outside files are refused", function()
+      local S = open_mock()
+      vim.cmd("tabnew " .. vim.fn.fnameescape(dir .. "/b.lua"))
+      vim.cmd("DifferAsk file")
+      assert.are.equal("b.lua", S.pending.label)
+      S.pending = nil
+      h.write(dir, ".env", "SECRET=1\n")
+      vim.cmd("tabnew " .. vim.fn.fnameescape(dir .. "/.env"))
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      vim.cmd("DifferAsk")
+      local other = vim.fn.tempname() .. ".lua"
+      vim.fn.writefile({ "y" }, other)
+      vim.cmd("edit " .. vim.fn.fnameescape(other))
+      vim.cmd("DifferAsk")
+      vim.notify = orig
+      assert.is_nil(S.pending)
+      assert.is_truthy(msgs[1]:find("excluded", 1, true))
+      assert.is_truthy(msgs[2]:find("outside the repository", 1, true))
+    end)
+  end)
+
+  describe("panes: zoom, two panes, three panes", function()
+    local function open_mock()
+      config.setup({ ai = { provider = "mock" } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      return session.get()
+    end
+    local function shown(S)
+      local out = {}
+      for _, n in ipairs({ "files", "diff", "chat" }) do
+        local w = S.layout.wins[n]
+        if w and vim.api.nvim_win_is_valid(w) then
+          out[#out + 1] = n
+        end
+      end
+      return table.concat(out, ",")
+    end
+
+    it("zooms the pane under the cursor to full screen and back", function()
+      local S = open_mock()
+      local win = S.layout.wins.diff
+      vim.api.nvim_set_current_win(win)
+      vim.api.nvim_win_set_cursor(win, { S.rendered.hunks[2], 0 })
+      session.zoom()
+      assert.are.equal("diff", shown(S))
+      assert.are.equal(1, #vim.api.nvim_tabpage_list_wins(S.layout.tab))
+      assert.are.equal(vim.o.columns, vim.api.nvim_win_get_width(S.layout.wins.diff))
+      assert.is_truthy(vim.wo[S.layout.wins.diff].winbar:find("Zoomed", 1, true))
+      session.zoom()
+      assert.are.equal("files,diff,chat", shown(S))
+      assert.are.equal(4, #vim.api.nvim_tabpage_list_wins(S.layout.tab)) -- the question box is back too
+      assert.are.equal(S.layout.wins.diff, vim.api.nvim_get_current_win())
+      assert.are.equal(S.rendered.hunks[2], vim.api.nvim_win_get_cursor(S.layout.wins.diff)[1]) -- same line
+      -- left to right: files | diff | chat
+      local x = function(n)
+        return vim.api.nvim_win_get_position(S.layout.wins[n])[2]
+      end
+      assert.is_true(x("files") < x("diff") and x("diff") < x("chat"))
+    end)
+
+    it("while zoomed, moving to another pane shows it full screen; asking shows the chat", function()
+      local S = open_mock()
+      vim.api.nvim_set_current_win(S.layout.wins.diff)
+      session.zoom()
+      session.next_pane(1)
+      assert.are.equal("chat", shown(S))
+      assert.are.equal(S.layout.wins.chat, vim.api.nvim_get_current_win())
+      session.next_pane(1)
+      assert.are.equal("files", shown(S))
+      session.next_pane(-1)
+      assert.are.equal("chat", shown(S))
+      session.next_pane(-1)
+      assert.are.equal("diff", shown(S))
+      vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
+      session.ask("hunk")
+      assert.are.equal("chat", shown(S)) -- the chat takes the diff's place
+      assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+      session.step_hunk(1)
+      assert.are.equal("diff", shown(S))
+      session.zoom() -- back to the three panes
+      assert.are.equal("files,diff,chat", shown(S))
+    end)
+
+    it("shows any two panes, and keeps the source shown in the centre pane", function()
+      local S = open_mock()
+      session.panes({ "diff", "chat" })
+      assert.are.equal("diff,chat", shown(S))
+      session.panes({ "files", "chat" })
+      assert.are.equal("files,chat", shown(S))
+      local cfg = config.options
+      local widths = require("differ.ui.layout").widths(cfg, vim.o.columns)
+      assert.are.equal(widths.files, vim.api.nvim_win_get_width(S.layout.wins.files)) -- the chat takes the rest
+      session.panes({ "files", "diff" })
+      session.show_source({ file = "b.lua", line = 1 })
+      local src = vim.api.nvim_win_get_buf(S.layout.wins.diff)
+      session.toggle_diff()
+      assert.are.equal("files", shown(S))
+      session.toggle_diff()
+      assert.are.equal(src, vim.api.nvim_win_get_buf(S.layout.wins.diff))
+      assert.is_true(vim.wo[S.layout.wins.diff].number)
+      session.toggle_files()
+      assert.are.equal("diff", shown(S))
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      session.toggle_diff() -- the last pane stays
+      vim.notify = orig
+      assert.are.equal("diff", shown(S))
+      assert.is_truthy(msgs[1]:find("At least one pane", 1, true))
+      vim.cmd("DifferPanes")
+      assert.are.equal("files,diff,chat", shown(S))
+    end)
+
+    it("following a reference does not bring back a hidden diff", function()
+      local S = open_mock()
+      session.panes({ "chat" })
+      session.show_source({ file = "a.lua", line = 1 }, nil, { focus = false })
+      assert.are.equal("chat", shown(S))
+      session.show_source({ file = "a.lua", line = 1 })
+      assert.are.equal("diff,chat", shown(S))
+    end)
+  end)
+
+  describe("the codex provider", function()
+    local CODEX = vim.fn.fnamemodify("tests/fixtures/fake-codex.sh", ":p")
+
+    it("answers in the chat, shows what it read, and names Codex in the UI", function()
+      config.setup({ ai = { provider = "codex", codex = { cmd = CODEX } } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      local S = session.get()
+      session.ask("file")
+      assert.is_true(session.submit("what does this do?"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 2
+      end)
+      local chat = table.concat(buf_lines(S.layout.bufs.chat), "\n")
+      assert.is_truthy(chat:find("Hello world", 1, true))
+      assert.is_truthy(chat:find("Read (1)", 1, true))
+      assert.is_truthy(chat:find("Search (1)", 1, true))
+      assert.are.equal("Codex", S.conv.adapter.name)
+      local argv, linked = S.conv.adapter:terminal_command()
+      assert.is_true(linked)
+      assert.are.equal("fake-thread", argv[#argv])
+    end)
+  end)
+
+  describe("the api provider", function()
+    local CURL = vim.fn.fnamemodify("tests/fixtures/fake-curl.sh", ":p")
+    it("answers in the chat after reading a file of the repository through its tools", function()
+      local fake = vim.fn.tempname()
+      vim.fn.mkdir(fake, "p")
+      local saved_dir, saved_key = vim.env.FAKE_DIR, vim.env.ANTHROPIC_API_KEY
+      vim.env.FAKE_DIR, vim.env.ANTHROPIC_API_KEY = fake, "sk-test"
+      vim.fn.writefile({ vim.json.encode({ stop_reason = "tool_use", content = { { type = "tool_use", id = "t1", name = "read_file", input = { path = "b.lua" } } } }) }, fake .. "/1.json")
+      vim.fn.writefile({ vim.json.encode({ stop_reason = "end_turn", content = { { type = "text", text = vim.json.encode({ message = "API says hi", references = {}, edits = {} }) } } }) }, fake .. "/2.json")
+      config.setup({ ai = { provider = "api", api = { curl = CURL } } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      local S = session.get()
+      session.ask("file")
+      assert.is_true(session.submit("what is this?"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 2
+      end)
+      vim.env.FAKE_DIR, vim.env.ANTHROPIC_API_KEY = saved_dir, saved_key
+      local chat = table.concat(buf_lines(S.layout.bufs.chat), "\n")
+      assert.is_truthy(chat:find("API says hi", 1, true))
+      assert.is_truthy(chat:find("Read (1)", 1, true))
+      local sent = vim.json.decode(table.concat(vim.fn.readfile(fake .. "/2.body"), "\n"))
+      assert.are.equal("1\tx", sent.messages[3].content[1].content) -- b.lua, read from the repository root
+    end)
   end)
 end)

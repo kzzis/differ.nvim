@@ -20,6 +20,21 @@ function M.register()
   cmd("DifferToggleFiles", function()
     session().toggle_files()
   end, { desc = "Show/hide the changed files pane" })
+  cmd("DifferToggleDiff", function()
+    session().toggle_diff()
+  end, { desc = "Show/hide the diff pane" })
+  cmd("DifferZoom", function()
+    session().zoom()
+  end, { desc = "Show the pane under the cursor full screen (again: the panes shown before)" })
+  cmd("DifferPanes", function(o)
+    session().panes(o.fargs)
+  end, {
+    nargs = "*",
+    complete = function()
+      return { "files", "diff", "chat" }
+    end,
+    desc = "Show these panes (files, diff, chat; none: all three)",
+  })
   cmd("DifferFilesView", function(o)
     session().files_view(o.fargs[1])
   end, {
@@ -51,32 +66,27 @@ function M.register()
     session().comment_submit()
   end, { desc = "Send the review comments as a change request" })
   cmd("DifferAsk", function(o)
-    local scope = o.fargs[1]
-    if o.range > 0 then
-      session().ask("selection", { o.line1, o.line2 })
-    else
-      session().ask(scope or "hunk")
-    end
+    session().ask_command(o.fargs[1], o.range > 0 and { o.line1, o.line2 } or nil)
   end, {
     nargs = "?",
     range = true,
     complete = function()
-      return { "hunk", "file", "all" }
+      return { "hunk", "file", "all", "repo" }
     end,
-    desc = "Ask the AI about the hunk/file/all changes (or the selected diff lines)",
+    desc = "Ask the AI about the hunk/file/all changes, the selected diff lines, or (repo) the repository and its history; in a file buffer: about the selected lines, the cursor line or (file) the whole file",
   })
   cmd("DifferCancel", function()
     session().cancel()
   end, { desc = "Cancel the running AI request" })
   cmd("DifferTerminal", function()
     session().terminal()
-  end, { desc = "Continue the AI conversation in the real Claude Code UI" })
+  end, { desc = "Continue the AI conversation in the AI tool's own UI (Claude Code or Codex)" })
   cmd("DifferEdit", function()
     session().edit(nil, true)
-  end, { desc = "Continue the Claude Code session that may edit files" })
+  end, { desc = "Continue the session that may edit files (Claude Code or Codex)" })
   cmd("DifferTerminalLog", function()
     session().terminal_log()
-  end, { desc = "Show the output of the last Claude Code view" })
+  end, { desc = "Show the output of the last Claude Code or Codex view" })
   cmd("DifferBack", function()
     session().back()
   end, { desc = "Return from a shown source to the diff" })

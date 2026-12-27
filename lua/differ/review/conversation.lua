@@ -55,7 +55,7 @@ function C:ask(args)
   end
 
   self.on_change()
-  self.handle = self.adapter:send({ prompt = args.prompt, question = args.question, meta = args.meta }, {
+  self.handle = self.adapter:send({ prompt = args.prompt, question = args.question, meta = args.meta, cwd = self.root }, {
     on_status = function(text)
       if not ai.done then
         self.status = text

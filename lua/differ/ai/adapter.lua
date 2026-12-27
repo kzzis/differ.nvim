@@ -4,6 +4,7 @@
 ---@field prompt string full text sent to the model
 ---@field question string the user's question (for display / mocks)
 ---@field meta table? free-form data (e.g. { path = "a.lua", line = 3 })
+---@field cwd string? directory to run in (the repository root)
 
 ---@class DifferReference
 ---@field file string path relative to the repository root
@@ -27,9 +28,9 @@
 
 ---@class DifferTool a tool call the AI made while answering
 ---@field id string?
----@field name string "Read" | "Grep" | "Glob"
+---@field name string "Read" | "Grep" | "Glob" | "git_log" | "git_show" | "git_blame" | "git_file"
 ---@field path string? file or directory (as the AI wrote it)
----@field pattern string? search or glob pattern
+---@field pattern string? search or glob pattern; for the git tools: the commit, lines or text asked for
 
 ---@class DifferCallbacks all callbacks run on the main loop
 ---@field on_tool fun(tool: DifferTool)? the AI looked at a file / searched
@@ -42,6 +43,8 @@
 ---@field cancel fun()
 
 ---@class DifferAdapter
+---@field name string? product name shown to the user ("Claude Code", "Codex")
+---@field terminal_command (fun(self: DifferAdapter, opts: table?): string[], boolean)? argv of the provider's own UI, and whether it continues this conversation
 ---@field send fun(self: DifferAdapter, request: DifferRequest, cb: DifferCallbacks): DifferHandle
 ---@field reset fun(self: DifferAdapter) forget the conversation (next send starts a new one)
 

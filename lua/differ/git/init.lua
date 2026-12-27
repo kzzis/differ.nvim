@@ -17,13 +17,14 @@ local EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 --- Run git with an argument array (never through a shell).
 --- With `cb` it is asynchronous and cb runs on the main loop; without it, blocks and returns the result.
 ---@param args string[]
----@param opts { cwd: string? }?
+---@param opts { cwd: string?, env: table<string, string>?, timeout: integer? }?
 ---@param cb fun(res: vim.SystemCompleted)?
 function M.run(args, opts, cb)
   opts = opts or {}
   local cmd = { "git", "--no-pager", "-c", "core.quotepath=false" }
   vim.list_extend(cmd, args)
-  local sysopts = { cwd = opts.cwd, text = true, env = { GIT_OPTIONAL_LOCKS = "0" } }
+  local env = vim.tbl_extend("force", { GIT_OPTIONAL_LOCKS = "0" }, opts.env or {})
+  local sysopts = { cwd = opts.cwd, text = true, env = env, timeout = opts.timeout }
   if cb then
     return vim.system(cmd, sysopts, vim.schedule_wrap(cb))
   end
