@@ -152,7 +152,16 @@ local function relative(path, root)
   return path
 end
 
-local TOOL_TITLE = { Read = "Read", Grep = "Search", Glob = "Find", Run = "Run" }
+local TOOL_TITLE = {
+  Read = "Read",
+  Grep = "Search",
+  Glob = "Find",
+  Run = "Run",
+  git_log = "History",
+  git_show = "Commit",
+  git_blame = "Blame",
+  git_file = "Old version",
+}
 
 ---@class DifferChatRender
 ---@field lines string[]

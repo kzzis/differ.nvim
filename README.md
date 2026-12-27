@@ -97,7 +97,9 @@ vim.keymap.set("x", "<leader>da", ":DifferAsk<cr>", { desc = "Differ: ask about 
 
 The buffer's text is sent as it is (unsaved changes included); save it before applying a proposed change to it.
 
-Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferToggleDiff`, `:DifferZoom`, `:DifferPanes [files] [diff] [chat]`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
+`:DifferAsk repo` asks about the repository and its git history ("when and why did this change?"). Claude Code reads the history through four read-only tools that differ provides (log, show, blame, old versions of files), and Codex by running `git` in its read-only sandbox. The `api` provider has no history tools yet. Turn it off with `ai.history = false` (this removes the tools from Claude Code; Codex can still run `git`).
+
+Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all|repo]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferToggleDiff`, `:DifferZoom`, `:DifferPanes [files] [diff] [chat]`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
 
 ## Configuration
 
@@ -107,6 +109,7 @@ Defaults (see `lua/differ/config.lua`):
 require("differ").setup({
   ai = {
     provider = "claude",          -- "claude" | "codex" | "api" | "mock"
+    history = true,               -- the AI may read the git history (see :DifferAsk repo)
     max_context_chars = 60000,    -- upper bound for the diff sent with a question
     exclude = { ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "secrets/**" }, -- never sent to the AI
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
@@ -171,7 +174,7 @@ Differences from the CLI providers: the conversation is kept in Neovim's memory 
 
 ## Safety
 
-- Claude Code: every request passes `--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config`, also on resumed sessions. The adapter checks the tool list Claude reports and aborts if it contains anything else.
+- Claude Code: every request passes `--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config`, also on resumed sessions. With `ai.history`, differ's own read-only git history tools are added; they never show files matching `ai.exclude`. The adapter checks the tool list Claude reports and aborts if it contains anything else.
 - Codex: every request runs `codex exec --sandbox read-only -c approval_policy="never"`, also on resumed threads, so commands Codex runs can read but never write. The adapter aborts if Codex still reports a file change or an MCP tool call.
 - Diffs of files matching `ai.exclude` are not sent.
 - Paths returned by the AI are untrusted: they must resolve (symlinks included) to a file inside the repository, otherwise they are refused.

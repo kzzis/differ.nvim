@@ -855,6 +855,9 @@ function M.update_input_bar()
   elseif #s.conv.entries > 0 then
     target, placeholder = "follow-up", "Ask a follow-up…"
   else
+    target, placeholder = "the repository", "Ask about the code or its history…"
+  end
+  if not (s.pending or #s.conv.entries > 0 or config.options.ai.history) then
     target, placeholder = "no target yet", "Press " .. (keys.ask or "a") .. " on a hunk, a selection or a file first"
   end
   if win_ok(win) then
@@ -932,15 +935,22 @@ local function resolve_range(s, range)
 end
 
 --- Choose what to ask about, then type the question in the box below the chat.
----@param scope "hunk"|"selection"|"file"|"all"
+---@param scope "hunk"|"selection"|"file"|"all"|"repo" repo: no part of the diff, the repository and its git history
 ---@param range { [1]: integer, [2]: integer }? diff-buffer lines (selection)
 function M.ask(scope, range)
+  if scope == "repo" and not config.options.ai.history then
+    return notify("Reading the git history is turned off (ai.history)", vim.log.levels.WARN)
+  end
   local s = M.get()
   if not s then
     return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
   end
   if s.conv.busy then
     return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":DifferCancel") .. ")", vim.log.levels.WARN)
+  end
+  if scope == "repo" then
+    s.pending = { repo = true, label = "the repository" }
+    return focus_input()
   end
   local lines = range
   if scope == "hunk" and not lines then
@@ -980,6 +990,9 @@ function M.ask_followup()
     return
   end
   if #s.conv.entries == 0 then
+    if config.options.ai.history then
+      return M.ask("repo")
+    end
     return notify("Start with a question about the diff first (a)", vim.log.levels.WARN)
   end
   s.pending = nil
@@ -1045,10 +1058,28 @@ end
 
 --- :DifferAsk — in the diff or the file list, about the diff; in any other buffer of a file, about
 --- its code (the selected lines, the cursor line, or with `file` the whole file).
----@param scope "hunk"|"file"|"all"|nil
+--- `repo` asks about the repository and its history from anywhere, opening the review UI if needed.
+---@param scope "hunk"|"file"|"all"|"repo"|nil
 ---@param range { [1]: integer, [2]: integer }?
 function M.ask_command(scope, range)
   local s = M.get()
+  if scope == "repo" then
+    if s or not config.options.ai.history then
+      if s and vim.api.nvim_get_current_tabpage() ~= s.layout.tab then
+        vim.api.nvim_set_current_tabpage(s.layout.tab)
+      end
+      return M.ask("repo")
+    end
+    local name = vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or ""
+    local abs = name ~= "" and nav.realpath(name) or nil
+    return M.open({
+      cwd = abs and vim.fs.dirname(abs) or nil,
+      allow_empty = true,
+      on_open = function()
+        M.ask("repo")
+      end,
+    })
+  end
   local buf = vim.api.nvim_get_current_buf()
   local own = false
   if s then
@@ -1094,7 +1125,9 @@ function M.submit(text)
   end
   local cfg = config.options
   local args
-  if s.pending then
+  if (s.pending and s.pending.repo) or (not s.pending and #s.conv.entries == 0 and cfg.ai.history) then
+    args = { question = text, prompt = prompt.repository({ question = text, root = s.root, base = s.base }), label = "the repository" }
+  elseif s.pending then
     local ctx = s.pending
     local built, truncated = prompt.build({
       question = text,
@@ -1217,7 +1250,7 @@ function M.explain(question, range)
   M.draw_notes()
 
   -- its own session: the notes do not become part of the chat's conversation
-  s.explain.adapter = s.explain.adapter or require("differ.ai").new(config.options)
+  s.explain.adapter = s.explain.adapter or require("differ.ai").new(config.options, s.root)
   local function settle(state, body)
     if S ~= s or not s.explain.notes[key] then
       return -- closed, or the hunk changed meanwhile
@@ -2181,9 +2214,12 @@ function M.open(opts)
       return notify(err, vim.log.levels.ERROR)
     end
     if #changes.files == 0 and not opts.allow_empty then
-      return notify("No changes to review")
+      if not cfg.ai.history then
+        return notify("No changes to review")
+      end
+      notify("No changes to review; you can still ask about the repository and its history")
     end
-    local ok_ai, adapter = pcall(require("differ.ai").new, cfg)
+    local ok_ai, adapter = pcall(require("differ.ai").new, cfg, changes.root)
     if not ok_ai then
       return notify(tostring(adapter), vim.log.levels.ERROR)
     end

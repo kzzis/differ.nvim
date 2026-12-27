@@ -71,9 +71,9 @@ function M.register()
     nargs = "?",
     range = true,
     complete = function()
-      return { "hunk", "file", "all" }
+      return { "hunk", "file", "all", "repo" }
     end,
-    desc = "Ask the AI about the hunk/file/all changes or the selected diff lines; in a file buffer: about the selected lines, the cursor line or (file) the whole file",
+    desc = "Ask the AI about the hunk/file/all changes, the selected diff lines, or (repo) the repository and its history; in a file buffer: about the selected lines, the cursor line or (file) the whole file",
   })
   cmd("DifferCancel", function()
     session().cancel()

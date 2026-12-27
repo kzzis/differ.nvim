@@ -116,6 +116,18 @@ function M.build(input)
   return prompt, truncated
 end
 
+--- Prompt for a question about the repository and its history, not about a part of the diff.
+---@param input { question: string, root: string, base: string }
+function M.repository(input)
+  return table.concat({
+    "Question about a git repository and its history (no part of the current diff was selected).",
+    "Repository root: " .. input.root,
+    "The user is reviewing uncommitted changes compared against: " .. input.base,
+    "",
+    "Question: " .. input.question,
+  }, "\n")
+end
+
 --- Prompt for a follow-up question (the session already holds the context).
 ---@param question string
 function M.followup(question)

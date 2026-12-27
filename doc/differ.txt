@@ -33,6 +33,9 @@ COMMANDS                                                *differ-commands*
                         or copy / save them as Markdown.
 :DifferAsk [scope]    Ask about "hunk" (default), "file" or "all"; with a
                         range, about the selected diff lines.
+                        "repo" asks about the repository and its git history,
+                        from any buffer (needs `ai.history`; the "api"
+                        provider has no history tools yet).
                         In any other buffer of a file in the repository (the
                         source shown in the centre pane, or a file in another
                         tab or window), asks about its code as it is now: the
@@ -161,6 +164,7 @@ CONFIGURATION                                           *differ-config*
 >lua
   require("differ").setup({
     ai = { provider = "claude", -- "claude" | "codex" | "api" | "mock"
+           history = true, -- the AI may read the git history
            max_context_chars = 60000,
            exclude = { ".env", "*.pem" },
            claude = { cmd = "claude", model = nil, timeout_ms = 300000 },
@@ -223,7 +227,9 @@ There is no terminal UI for this provider (`T`, the edit session).
 SAFETY                                                    *differ-safety*
 
 Every request passes `--tools Read,Grep,Glob --permission-mode dontAsk
---strict-mcp-config`, also when resuming. Files matching `ai.exclude` are not
+--strict-mcp-config`, also when resuming. With `ai.history`, Claude Code also
+gets differ's own read-only git history tools, which never show files matching
+`ai.exclude`. Files matching `ai.exclude` are not
 sent. Paths returned by the AI must resolve to a file inside the repository.
 A proposed change is written only when you apply it, and only if its file is
 inside the repository and not in `.git` or `ai.exclude`, its buffer has no

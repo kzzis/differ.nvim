@@ -28,9 +28,9 @@
 
 ---@class DifferTool a tool call the AI made while answering
 ---@field id string?
----@field name string "Read" | "Grep" | "Glob"
+---@field name string "Read" | "Grep" | "Glob" | "git_log" | "git_show" | "git_blame" | "git_file"
 ---@field path string? file or directory (as the AI wrote it)
----@field pattern string? search or glob pattern
+---@field pattern string? search or glob pattern; for the git tools: the commit, lines or text asked for
 
 ---@class DifferCallbacks all callbacks run on the main loop
 ---@field on_tool fun(tool: DifferTool)? the AI looked at a file / searched

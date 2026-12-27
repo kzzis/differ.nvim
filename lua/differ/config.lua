@@ -1,5 +1,5 @@
 ---@class DifferConfig
----@field ai { provider: string, read_only: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, api: DifferApiOptions }
+---@field ai { provider: string, read_only: boolean, history: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, api: DifferApiOptions }
 ---@field git { base: string?, include_untracked: boolean }
 ---@field ui { layout: string, files_width: integer, files_view: "list"|"tree", chat_width: integer, syntax: boolean, word_diff: boolean }
 ---@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean }
@@ -12,6 +12,7 @@ M.defaults = {
   ai = {
     provider = "claude", -- "claude" | "codex" | "api" | "mock"
     read_only = true, -- the AI only reads; changes it proposes are written by differ when you apply them
+    history = true, -- the AI may read the git history (log, show, blame, old versions of files)
     max_context_chars = 60000, -- upper bound for the diff sent with a question
     -- files whose diffs are never sent to the AI (matched against the path and the file name)
     exclude = { ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "*.keystore", "secrets/**" },
