@@ -1,4 +1,4 @@
-*differ.txt*  Review AI-written code with Claude inside Neovim
+*differ.txt*  Deep code reading and review with Claude inside Neovim
 
 ==============================================================================
 INTRODUCTION                                                    *differ*
@@ -31,6 +31,14 @@ COMMANDS                                                *differ-commands*
                         or copy / save them as Markdown.
 :DifferAsk [scope]    Ask about "hunk" (default), "file" or "all"; with a
                         range, about the selected diff lines.
+                        In any other buffer of a file in the repository (the
+                        source shown in the centre pane, or a file in another
+                        tab or window), asks about its code as it is now: the
+                        range, the cursor line, or with "file" the whole
+                        file. The review tab opens first if needed, even when
+                        there are no changes. Ask for a change there and the
+                        AI proposes edits as usual (`ga` / `gA` apply them).
+                        See |differ-code|.
 :DifferCancel         Cancel the running request.
 :DifferReset          Forget the conversation; the next question starts a
                         new session.
@@ -93,6 +101,8 @@ are kept for the next :Differ while Neovim runs.
                                      answer.
   back `<BS>`                        Shown source: back to the diff (`q` and
                                      the hunk / file keys also work).
+                                     `a` / visual `a` there asks about the
+                                     line / the selected lines of the file.
   next_turn `]]`  prev_turn `[[`     Chat: move between turns.
   input_submit `<CR>`                Question box: send.
   input_newline `<C-j>`              Question box: new line.
@@ -104,6 +114,21 @@ Mouse: click a file to select it (double click: go to its diff); click a code
 location or file name in the chat to show it in the centre pane; click "Files"
 / "Chat" in the centre pane's top bar to show or hide those panes. Clicks act
 when the button is released, so selecting text by dragging keeps working.
+
+==============================================================================
+ASKING ABOUT CODE OUTSIDE THE DIFF                          *differ-code*
+
+Questions and change requests are not limited to the diff. In a source shown
+in the centre pane (`<CR>` on a diff line or a reference), `a` asks about the
+cursor line and visual `a` about the selected lines. In any buffer of a file
+in the repository, use :DifferAsk, for example with global mappings:
+>lua
+  vim.keymap.set("n", "<leader>da", "<cmd>DifferAsk<cr>")
+  vim.keymap.set("x", "<leader>da", ":DifferAsk<cr>")
+<
+The lines are sent as they are in the buffer (unsaved text included; save the
+file before applying a proposed change to it). `ai.exclude` applies, and
+files outside the repository under review are refused.
 
 ==============================================================================
 CONFIGURATION                                           *differ-config*

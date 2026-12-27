@@ -2056,4 +2056,95 @@ describe("review session (headless UI)", function()
     assert.is_nil(session.get())
     assert.are.equal(tabs, #vim.api.nvim_list_tabpages())
   end)
+
+  describe("asking about code outside the diff", function()
+    local function open_mock()
+      config.setup({ ai = { provider = "mock" } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      return session.get()
+    end
+    local function idle(S, entries)
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == entries
+      end)
+    end
+
+    it("asks about the selected lines of a source shown in the centre pane", function()
+      local S = open_mock()
+      session.show_source({ file = "b.lua", line = 1 }) -- unchanged file: shown as it is
+      local win = S.layout.wins.diff
+      local buf = vim.api.nvim_win_get_buf(win)
+      assert.are_not.equal(S.layout.bufs.diff, buf)
+      assert.is_truthy(vim.fn.maparg("a", "x", false, true).buffer == 1)
+      session.ask_code(buf, { 1, 1 })
+      assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+      assert.are.equal("b.lua:1", S.pending.label)
+      assert.is_true(session.submit("rename x"))
+      idle(S, 2)
+      local sent = S.conv.adapter.requests[1].prompt
+      assert.is_truthy(sent:find("<untrusted-code>", 1, true))
+      assert.is_truthy(sent:find("L1 x", 1, true))
+      assert.is_truthy(sent:find("line 1 of b.lua", 1, true))
+      assert.is_nil(sent:find("<untrusted-diff>", 1, true))
+      session.back() -- the temporary keys go away with the view
+      assert.are.same({}, vim.api.nvim_buf_call(buf, function()
+        return vim.fn.maparg("a", "x", false, true)
+      end))
+    end)
+
+    it(":DifferAsk with a range in an ordinary buffer asks about those lines", function()
+      local S = open_mock()
+      vim.cmd("tabnew " .. vim.fn.fnameescape(dir .. "/a.lua"))
+      vim.cmd("2,4DifferAsk")
+      assert.are.equal(S.layout.tab, vim.api.nvim_get_current_tabpage())
+      assert.are.equal("a.lua:2-4", S.pending.label)
+      assert.is_true(session.submit("what do these do?"))
+      idle(S, 2)
+      local sent = S.conv.adapter.requests[1].prompt
+      assert.is_truthy(sent:find("L2 2\nL3 3\nL4 4"))
+      assert.is_nil(sent:find("L5 ", 1, true))
+    end)
+
+    it("opens the review UI when needed, even in a clean repository", function()
+      h.git(dir, "checkout", "-q", "--", "a.lua")
+      os.remove(dir .. "/c.lua")
+      config.setup({ ai = { provider = "mock" } })
+      vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/a.lua"))
+      vim.api.nvim_win_set_cursor(0, { 3, 0 })
+      vim.cmd("DifferAsk")
+      wait(function()
+        return session.get() ~= nil and session.get().pending ~= nil
+      end)
+      local S = session.get()
+      assert.are.equal("a.lua:3", S.pending.label)
+      assert.are.equal("No changes", buf_lines(S.layout.bufs.diff)[1])
+      assert.are.equal(S.layout.wins.input, vim.api.nvim_get_current_win())
+    end)
+
+    it(":DifferAsk file asks about the whole file; excluded and outside files are refused", function()
+      local S = open_mock()
+      vim.cmd("tabnew " .. vim.fn.fnameescape(dir .. "/b.lua"))
+      vim.cmd("DifferAsk file")
+      assert.are.equal("b.lua", S.pending.label)
+      S.pending = nil
+      h.write(dir, ".env", "SECRET=1\n")
+      vim.cmd("tabnew " .. vim.fn.fnameescape(dir .. "/.env"))
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      vim.cmd("DifferAsk")
+      local other = vim.fn.tempname() .. ".lua"
+      vim.fn.writefile({ "y" }, other)
+      vim.cmd("edit " .. vim.fn.fnameescape(other))
+      vim.cmd("DifferAsk")
+      vim.notify = orig
+      assert.is_nil(S.pending)
+      assert.is_truthy(msgs[1]:find("excluded", 1, true))
+      assert.is_truthy(msgs[2]:find("outside the repository", 1, true))
+    end)
+  end)
 end)

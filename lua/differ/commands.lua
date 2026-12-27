@@ -51,19 +51,14 @@ function M.register()
     session().comment_submit()
   end, { desc = "Send the review comments as a change request" })
   cmd("DifferAsk", function(o)
-    local scope = o.fargs[1]
-    if o.range > 0 then
-      session().ask("selection", { o.line1, o.line2 })
-    else
-      session().ask(scope or "hunk")
-    end
+    session().ask_command(o.fargs[1], o.range > 0 and { o.line1, o.line2 } or nil)
   end, {
     nargs = "?",
     range = true,
     complete = function()
       return { "hunk", "file", "all" }
     end,
-    desc = "Ask the AI about the hunk/file/all changes (or the selected diff lines)",
+    desc = "Ask the AI about the hunk/file/all changes or the selected diff lines; in a file buffer: about the selected lines, the cursor line or (file) the whole file",
   })
   cmd("DifferCancel", function()
     session().cancel()

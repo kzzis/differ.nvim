@@ -8,6 +8,7 @@ local M = {}
 ---@field scope string description for the prompt
 ---@field label string short label for the chat
 ---@field meta { path: string?, line: integer? }
+---@field kind "diff"|"code"|nil "code": lines of a file as it is now (asked outside the diff)
 
 ---@class DifferContextState
 ---@field files DifferChange[]
@@ -136,6 +137,39 @@ function M.build(scope, state, lines, exclude)
   end
 
   return nil, "Unknown scope: " .. tostring(scope)
+end
+
+--- Context for lines of a file as it is now (asked from the file itself, not from the diff).
+---@param rel string path relative to the repository root
+---@param buf_lines string[] the whole file
+---@param first integer? first line (nil: the whole file)
+---@param last integer?
+---@param exclude string[]
+---@return DifferContext?
+---@return string? error
+function M.code(rel, buf_lines, first, last, exclude)
+  if prompt.is_excluded(rel, exclude) then
+    return nil, rel .. " is excluded from AI context (ai.exclude)"
+  end
+  local n = #buf_lines
+  if n == 0 or (n == 1 and buf_lines[1] == "") then
+    return nil, rel .. " is empty"
+  end
+  local whole = first == nil
+  first = math.max(1, math.min(first or 1, n))
+  last = math.max(first, math.min(last or n, n))
+  local out = {}
+  for l = first, last do
+    out[#out + 1] = string.format("L%d %s", l, buf_lines[l])
+  end
+  local where = first == last and string.format("line %d", first) or string.format("lines %d-%d", first, last)
+  return {
+    kind = "code",
+    sections = { { path = rel, status = whole and "whole file" or where, text = table.concat(out, "\n") } },
+    scope = whole and ("the file " .. rel) or string.format("%s of %s", where, rel),
+    label = whole and rel or (first == last and string.format("%s:%d", rel, first) or string.format("%s:%d-%d", rel, first, last)),
+    meta = { path = rel, line = first },
+  }
 end
 
 return M

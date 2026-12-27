@@ -798,6 +798,85 @@ function M.ask_followup()
   focus_input()
 end
 
+--- Ask about lines of a file as it is now, from the file itself rather than from the diff: the
+--- source shown in the centre pane or any buffer of a file in the repository. Opens the review UI
+--- first when it is not open (even when there are no changes to review).
+---@param buf integer? buffer of the file (default: the current one)
+---@param range { [1]: integer, [2]: integer }? lines of the file (nil: the cursor line)
+---@param whole boolean? the whole file
+function M.ask_code(buf, range, whole)
+  buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
+  local name = vim.api.nvim_buf_get_name(buf)
+  local abs = vim.bo[buf].buftype == "" and name ~= "" and nav.realpath(name) or nil
+  if not abs then
+    return notify("Open a file of the repository to ask about its code", vim.log.levels.WARN)
+  end
+  local first, last
+  if whole then
+    first, last = nil, nil
+  elseif range and range[1] then
+    first, last = math.min(range[1], range[2]), math.max(range[1], range[2])
+  else
+    local win = vim.fn.bufwinid(buf)
+    first = vim.api.nvim_win_get_cursor(win ~= -1 and win or 0)[1]
+    last = first
+  end
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false) -- as it is now, saved or not
+
+  local function finish(s)
+    if s.conv.busy then
+      return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":DifferCancel") .. ")", vim.log.levels.WARN)
+    end
+    local root = nav.realpath(s.root)
+    if not (root and nav.within(root, abs) and abs ~= root) then
+      return notify(vim.fn.fnamemodify(name, ":~:.") .. " is outside the repository under review (" .. s.root .. ")", vim.log.levels.WARN)
+    end
+    local ctx, err = context.code(abs:sub(#root + 2), lines, first, last, config.options.ai.exclude)
+    if not ctx then
+      return notify(err, vim.log.levels.WARN)
+    end
+    s.pending = ctx
+    if vim.api.nvim_get_current_tabpage() ~= s.layout.tab then
+      vim.api.nvim_set_current_tabpage(s.layout.tab)
+    end
+    focus_input()
+  end
+
+  local s = M.get()
+  if s then
+    return finish(s)
+  end
+  M.open({
+    cwd = vim.fs.dirname(abs),
+    allow_empty = true,
+    on_open = function(opened)
+      finish(opened)
+    end,
+  })
+end
+
+--- :DifferAsk — in the diff or the file list, about the diff; in any other buffer of a file, about
+--- its code (the selected lines, the cursor line, or with `file` the whole file).
+---@param scope "hunk"|"file"|"all"|nil
+---@param range { [1]: integer, [2]: integer }?
+function M.ask_command(scope, range)
+  local s = M.get()
+  local buf = vim.api.nvim_get_current_buf()
+  local own = false
+  if s then
+    for _, b in pairs(s.layout.bufs) do
+      own = own or b == buf
+    end
+  end
+  if own or scope == "all" then
+    if range then
+      return M.ask("selection", range)
+    end
+    return M.ask(scope or "hunk")
+  end
+  return M.ask_code(buf, range, scope == "file")
+end
+
 --- Prefix a prompt with what the user did with the proposed edits since the AI last heard
 --- (the AI's session remembers its proposals, not what became of them).
 ---@param s table session
@@ -837,9 +916,10 @@ function M.submit(text)
       sections = ctx.sections,
       max_chars = cfg.ai.max_context_chars,
       earlier = ctx.note and { question = ctx.note.question, answer = ctx.note.text } or nil,
+      kind = ctx.kind,
     })
     if truncated then
-      notify("The diff was truncated to ai.max_context_chars", vim.log.levels.WARN)
+      notify("The " .. (ctx.kind == "code" and "code" or "diff") .. " was truncated to ai.max_context_chars", vim.log.levels.WARN)
     end
     args = { question = text, prompt = built, label = ctx.label, meta = ctx.meta }
   elseif #s.conv.entries > 0 then
@@ -1321,8 +1401,8 @@ end
 ---@param v table s.view
 local function clear_view_maps(v)
   if v.map_buf and vim.api.nvim_buf_is_valid(v.map_buf) then
-    for _, lhs in ipairs(v.map_lhs or {}) do
-      pcall(vim.keymap.del, "n", lhs, { buffer = v.map_buf })
+    for _, m in ipairs(v.map_lhs or {}) do
+      pcall(vim.keymap.del, m[1], m[2], { buffer = v.map_buf })
     end
   end
   v.map_buf, v.map_lhs = nil, nil
@@ -1405,11 +1485,27 @@ local function enter_source_view(buf, title, line, end_line, focus)
     { k.prev_file, function() M.step_file(-1) end },
   }
   s.view.map_buf, s.view.map_lhs = buf, {}
-  for _, m in ipairs(maps) do
-    if m[1] and not vim.tbl_contains(s.view.map_lhs, m[1]) then
-      vim.keymap.set("n", m[1], m[2], { buffer = buf, silent = true, nowait = true, desc = "differ: back to the diff" })
-      s.view.map_lhs[#s.view.map_lhs + 1] = m[1]
+  local taken = {}
+  local function set(mode, lhs, fn, desc)
+    if lhs and not taken[mode .. lhs] then
+      taken[mode .. lhs] = true
+      vim.keymap.set(mode, lhs, fn, { buffer = buf, silent = true, nowait = true, desc = "differ: " .. desc })
+      s.view.map_lhs[#s.view.map_lhs + 1] = { mode, lhs }
     end
+  end
+  for _, m in ipairs(maps) do
+    set("n", m[1], m[2], "back to the diff")
+  end
+  -- A file as it is now (not the previous version): ask about the line or the selected lines.
+  if vim.bo[buf].buftype == "" then
+    set("n", k.ask, function()
+      M.ask_code(buf, nil)
+    end, "ask about this line")
+    set("x", k.ask, function()
+      local a, c = vim.fn.line("v"), vim.fn.line(".")
+      vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+      M.ask_code(buf, { math.min(a, c), math.max(a, c) })
+    end, "ask about the selected lines")
   end
   if focus ~= false then
     vim.api.nvim_set_current_win(win)
@@ -1872,7 +1968,9 @@ function M.apply_all_edits()
 end
 
 --- Open the review UI (or focus it if it is already open).
-function M.open()
+---@param opts { cwd: string?, allow_empty: boolean?, on_open: fun(s: DifferSession)? }? cwd: find the repository from here; allow_empty: open even with no changes (to ask about code); on_open: called once it is open
+function M.open(opts)
+  opts = opts or {}
   local cur = M.get()
   if cur then
     return vim.api.nvim_set_current_tabpage(cur.layout.tab)
@@ -1882,12 +1980,12 @@ function M.open()
   end
   opening = true
   local cfg = config.options
-  git.changes({ base = cfg.git.base, include_untracked = cfg.git.include_untracked }, function(changes, err)
+  git.changes({ cwd = opts.cwd, base = cfg.git.base, include_untracked = cfg.git.include_untracked }, function(changes, err)
     opening = false
     if not changes then
       return notify(err, vim.log.levels.ERROR)
     end
-    if #changes.files == 0 then
+    if #changes.files == 0 and not opts.allow_empty then
       return notify("No changes to review")
     end
     local ok_ai, adapter = pcall(require("differ.ai").new, cfg)
@@ -1946,7 +2044,11 @@ function M.open()
     render_chat()
     M.update_input_bar()
     render_files()
-    M.select(S.files_map.order[1] or 1) -- the first file on screen
+    if #S.files > 0 then
+      M.select(S.files_map.order[1] or 1) -- the first file on screen
+    else
+      render_diff() -- "No changes"
+    end
     if cfg.review.auto_refresh then
       vim.api.nvim_create_autocmd({ "FocusGained", "BufWritePost" }, {
         group = augroup,
@@ -1961,6 +2063,9 @@ function M.open()
           M.refresh()
         end
       end)
+    end
+    if opts.on_open then
+      opts.on_open(S)
     end
   end)
 end

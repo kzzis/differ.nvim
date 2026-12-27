@@ -1,5 +1,7 @@
 # differ.nvim
 
+A tool for deep code reading with AI, inside Neovim. Read code together with Claude — what changed, why it was written this way, how it fits the rest of the repository — and follow every answer straight back to the code it talks about.
+
 Review code written by AI inside Neovim. See the changed files, a unified diff and a conversation with Claude side by side, ask about a hunk, a selection or a file, and jump from the answer straight to the code it talks about.
 
 ```
@@ -16,6 +18,7 @@ Review code written by AI inside Neovim. See the changed files, a unified diff a
 - Review comments: `c` on a line, then `S` sends them all as one change request. They follow their lines after a reload and are marked outdated when the lines change. Sending to Claude Code starts an interactive session that may edit files but asks before every edit. That session is remembered for the repository while Neovim runs: sending again offers to continue it (the conversation is stored by Claude Code), `gT` reopens it, and when it exits its output stays available with `gL`; the chat and Markdown options never edit anything.
 - When an answer points at code, the diff moves there by itself (set `review.follow_references = false` to stop that).
 - Answers show the referenced code underneath; `<CR>` opens it in the centre pane (also for `path:line` written in the text, and for the previous version of deleted lines).
+- Not only the diff: select code in the source shown in the centre pane (`a` / visual `a`), or in any buffer of a file in the repository (`:'<,'>DifferAsk`), and ask about it or ask for a change. The review tab opens by itself if needed, even with no changes.
 - Ask for a change in the chat ("add a nil check here", "rename this") and the AI proposes edits: each one is shown in the chat as a small diff, and nothing is written until you apply it (`ga` one, `gA` all of that answer, `gr` rejects one). differ writes the file itself; the diff pane refreshes, and the next question tells the AI which proposals you applied or rejected.
 - Uses the **Claude Code CLI** with your subscription login. No API key. The AI can only read files (`Read`, `Grep`, `Glob`); it cannot edit anything itself.
 - `:DifferTerminal` continues the same session in the real Claude Code UI.
@@ -73,11 +76,21 @@ lazy.nvim:
 | any | `<C-c>` | cancel the running request |
 | any | `<leader>dl` / `<leader>dc` | show / hide the file list / the chat (`:DifferToggleFiles`, `:DifferToggleChat`) |
 | shown source | `<BS>` `q` | back to the diff |
+| shown source | `a` / visual `a` | ask about the line / the selected lines (the file as it is now, not the diff) |
 
 Mouse: click a file to select it (double click: go to its diff), click a code location or a file in the chat to open it in the centre pane, click `Files` / `Chat` in the centre pane's top bar to show or hide those panes.
 
 Move between panes with your usual window keys (`<C-w>h/j/k/l`, AstroNvim's `<C-h/j/k/l>`).
 The file list has two views: `list` (one row per file with its directory, the default) and `tree` (files grouped under their directories, directories first; a directory holding only one subdirectory shares its line, as in `src/app/`). `]f` / `[f` follow the order on screen. In the tree, directories can be closed (`▸`, with the number of files they hold at the right edge) and opened again (`▾`); `]f` / `[f` skip the files of a closed directory, and a file that has to be shown (a reference, for example) opens its directories. The view you pick and the closed directories of each repository are kept for the next `:Differ` while Neovim runs; set the starting view with `ui.files_view`.
+
+Outside the diff — any buffer of a file in the repository — `:DifferAsk` asks about the code itself: with a range about those lines, without one about the cursor line, `:DifferAsk file` about the whole file. Map it if you use it often:
+
+```lua
+vim.keymap.set("n", "<leader>da", "<cmd>DifferAsk<cr>", { desc = "Differ: ask about this line" })
+vim.keymap.set("x", "<leader>da", ":DifferAsk<cr>", { desc = "Differ: ask about the selection" })
+```
+
+The buffer's text is sent as it is (unsaved changes included); save it before applying a proposed change to it.
 
 Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
 
