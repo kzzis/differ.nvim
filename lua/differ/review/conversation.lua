@@ -1,5 +1,6 @@
 --- Conversation state: entries shown in the chat pane and the running request.
 local edits = require("differ.review.edits")
+local tour = require("differ.review.tour")
 
 local M = {}
 
@@ -16,6 +17,9 @@ local M = {}
 ---@field snips table<integer, { first: integer, text: string[], hit_from: integer, hit_to: integer, lang: string? }>? code shown under each reference
 ---@field sig string? signature of the changes when the answer arrived
 ---@field edits DifferEdit[]? changes the AI proposed (applied only when the user says so)
+---@field wants_tour boolean? the question asked for a guided tour
+---@field tour DifferTourStep[]? its steps
+---@field tour_at integer? the step shown now
 
 ---@class DifferConversation
 ---@field adapter DifferAdapter
@@ -36,7 +40,7 @@ function M.new(adapter, on_change)
   return setmetatable({ adapter = adapter, entries = {}, busy = false, on_change = on_change or function() end }, C)
 end
 
----@param args { question: string, prompt: string, label: string?, meta: table? }
+---@param args { question: string, prompt: string, label: string?, meta: table?, tour: boolean? }
 ---@return boolean started
 function C:ask(args)
   if self.busy then
@@ -44,7 +48,7 @@ function C:ask(args)
   end
   self.entries[#self.entries + 1] = { role = "user", text = args.question, label = args.label }
   ---@type DifferEntry
-  local ai = { role = "ai", text = "", done = false }
+  local ai = { role = "ai", text = "", done = false, wants_tour = args.tour }
   self.entries[#self.entries + 1] = ai
   self.busy, self.status = true, "Thinking"
 
@@ -80,6 +84,8 @@ function C:ask(args)
         ai.text, ai.references, ai.cost = resp.message, resp.references or {}, resp.cost_usd
         local proposed = edits.normalize(resp.edits)
         ai.edits = #proposed > 0 and proposed or nil
+        local steps = ai.wants_tour and tour.normalize(resp.tour) or {}
+        ai.tour = #steps > 0 and steps or nil
         if self.on_done then
           pcall(self.on_done, ai)
         end

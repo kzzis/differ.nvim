@@ -43,6 +43,11 @@ COMMANDS                                                *differ-commands*
                         the code, even when there are no changes. Ask for a change there and the
                         AI proposes edits as usual (`ga` / `gA` apply them).
                         See |differ-code|.
+:DifferTour [question] Walk through the code step by step, starting from the
+                        range or the cursor line. See |differ-tour|.
+:DifferTourNext       Next step (starts the last tour again if it ended).
+:DifferTourPrev       Previous step.
+:DifferTourEnd        End the tour.
 :DifferCancel         Cancel the running request.
 :DifferReset          Forget the conversation; the next question starts a
                         new session.
@@ -164,6 +169,18 @@ file before applying a proposed change to it). `ai.exclude` applies, and
 files outside the repository under review are refused.
 
 ==============================================================================
+GUIDED TOURS                                                *differ-tour*
+
+:DifferTour asks for the flow of the code as a tour. Without a question the
+question box opens; an empty question sends the default one. The code window
+jumps from step to step, across files, and the explanation is shown under the
+lines as virtual lines (files are never changed). In the buffer of the current
+step, `<CR>` goes on, `<BS>` back and `q` ends the tour (`keys.tour_next`,
+`keys.tour_prev`, `keys.tour_end`). The chat lists the steps: `<CR>` on one
+jumps there. `gw` in the chat (`keys.tour`) tours the code the conversation is
+about. Asked in the review tab, the tour happens in an ordinary tab page.
+
+==============================================================================
 CONFIGURATION                                           *differ-config*
 
 >lua
@@ -178,7 +195,8 @@ CONFIGURATION                                           *differ-config*
                    url = nil, model = nil, effort = "medium" } },
     git = { base = nil, include_untracked = true },
     ui = { files_width = 38, files_view = "list", -- or "tree"
-           chat_width = 50, syntax = true, word_diff = true },
+           chat_width = 50, syntax = true, word_diff = true,
+           icons = {} }, -- user, ai, tour, note (default: Nerd Font icons)
     review = { auto_refresh = true, refresh_debounce_ms = 300,
                follow_references = true },
   })

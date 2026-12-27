@@ -117,10 +117,15 @@ describe("codex adapter: helpers", function()
     assert.are.same({ message = "plain", references = {} }, codex.parse_message("plain"))
   end)
 
+  it("reads the steps of a tour", function()
+    local r = instructions.parse(vim.json.encode({ message = "m", references = {}, edits = {}, tour = { { file = "a.lua", line = 1, end_line = vim.NIL, text = "t" } } }))
+    assert.are.same({ { file = "a.lua", line = 1, text = "t" } }, require("differ.review.tour").normalize(r.tour))
+  end)
+
   it("uses a strict schema: every property required, nothing else allowed", function()
     local s = instructions.schema(true)
     assert.is_false(s.additionalProperties)
-    assert.are.same({ "edits", "message", "references" }, s.required)
+    assert.are.same({ "edits", "message", "references", "tour" }, s.required)
     local ref = s.properties.references.items
     assert.are.same({ "description", "end_line", "file", "line", "side" }, ref.required)
     assert.are.same({ "integer", "null" }, ref.properties.end_line.type)

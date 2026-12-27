@@ -29,6 +29,7 @@ Review code written by AI inside Neovim. See the changed files, a unified diff a
 - Neovim 0.11+
 - `git`
 - [Claude Code](https://claude.com/claude-code) logged in (`claude` on `$PATH`), or the [Codex CLI](https://github.com/openai/codex) logged in (`codex login`, `codex` on `$PATH`) — or use the `mock` provider to try the UI offline
+- A [Nerd Font](https://www.nerdfonts.com) for the icons (or set your own in `ui.icons`)
 - Optional: `nvim-web-devicons` or `mini.icons` (file icons), treesitter parsers (syntax colors)
 
 ## Install
@@ -99,9 +100,11 @@ The code stays on screen: only the chat and its question box open, on the right 
 
 The buffer's text is sent as it is (unsaved changes included); save it before applying a proposed change to it.
 
+**Guided tour:** `:DifferTour` asks for the flow of the selected lines (or the cursor line) as a tour. The code window jumps from step to step, across files, with the explanation right under the lines (virtual lines: files are never changed). `<CR>` goes to the next step, `<BS>` back and `q` ends it, only in the buffer of the current step; the chat lists all steps, and `<CR>` there jumps to one. `:DifferTour how is the token refreshed?` asks your own question, `gw` in the chat tours the code you have been asking about, and `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` work from anywhere.
+
 `:DifferAsk repo` asks about the repository and its git history ("when and why did this change?"). Claude Code and the `api` provider read the history through four read-only tools that differ provides (log, show, blame, old versions of files), and Codex by running `git` in its read-only sandbox. Turn it off with `ai.history = false` (this removes the tools; Codex can still run `git`).
 
-Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all|repo]`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferToggleDiff`, `:DifferZoom`, `:DifferPanes [files] [diff] [chat]`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
+Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all|repo]`, `:DifferTour [question]`, `:DifferTourNext`, `:DifferTourPrev`, `:DifferTourEnd`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferToggleDiff`, `:DifferZoom`, `:DifferPanes [files] [diff] [chat]`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
 
 ## Configuration
 

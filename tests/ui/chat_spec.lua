@@ -29,10 +29,10 @@ describe("ui.chat.render", function()
         { role = "ai", text = "Because\nof X\n\n", done = true },
       },
     })
-    assert.are.same({ "💻  a.lua:3", "why?", "really", "", "🤖", "Because", "of X", "" }, r.lines)
+    assert.are.same({ "󰌢  a.lua:3", "why?", "really", "", "󰚩", "Because", "of X", "" }, r.lines)
     assert.are.same({}, r.bands) -- no coloured bands behind the headers
-    assert.are.same({ 0, 0, #"💻", "DifferUserTitle" }, r.marks[1])
-    assert.are.same({ 0, #"💻" + 2, #"💻" + 2 + 7, "DifferMeta" }, r.marks[2])
+    assert.are.same({ 0, 0, #"󰌢", "DifferUserTitle" }, r.marks[1])
+    assert.are.same({ 0, #"󰌢" + 2, #"󰌢" + 2 + 7, "DifferMeta" }, r.marks[2])
   end)
 
   it("renders references as links and maps their lines", function()
@@ -142,13 +142,13 @@ describe("ui.chat extras", function()
   end)
 
   it("describes a closed fold with its question and size", function()
-    local lines = { "💻  a.lua:1", "why is this here?", "", "🤖", "because" }
+    local lines = { "󰌢  a.lua:1", "why is this here?", "", "󰚩", "because" }
     local t = chat.fold_text(1, 5, function(l)
       return lines[l]
     end)
-    assert.are.equal("▸ 💻  a.lua:1  why is this here?  (5 lines)", t)
+    assert.are.equal("▸ 󰌢  a.lua:1  why is this here?  (5 lines)", t)
     local long = chat.fold_text(1, 2, function(l)
-      return l == 1 and "💻" or string.rep("x", 100)
+      return l == 1 and "󰌢" or string.rep("x", 100)
     end)
     assert.is_truthy(long:find("…", 1, true))
   end)

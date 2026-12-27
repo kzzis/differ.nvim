@@ -277,11 +277,11 @@ function Adapter:send(request, cb)
     local so = ev.structured_output
     local resp
     if type(so) == "table" and type(so.message) == "string" then
-      resp = { message = so.message, references = so.references or {}, edits = so.edits }
+      resp = { message = so.message, references = so.references or {}, edits = so.edits, tour = so.tour }
     else
       local ok, decoded = pcall(vim.json.decode, ev.result or "", { luanil = { object = true, array = true } })
       if ok and type(decoded) == "table" and type(decoded.message) == "string" then
-        resp = { message = decoded.message, references = decoded.references or {}, edits = decoded.edits }
+        resp = { message = decoded.message, references = decoded.references or {}, edits = decoded.edits, tour = decoded.tour }
       else
         resp = { message = tostring(ev.result or ""), references = {} }
       end
