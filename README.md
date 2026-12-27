@@ -1,6 +1,6 @@
 # differ.nvim
 
-A tool for deep code reading with AI, inside Neovim. Read code together with Claude or Codex — what changed, why it was written this way, how it fits the rest of the repository — and follow every answer straight back to the code it talks about.
+A tool for deep code reading with AI, inside Neovim. Read code together with Claude, Codex or any model behind an API — what changed, why it was written this way, how it fits the rest of the repository — and follow every answer straight back to the code it talks about.
 
 Review code written by AI inside Neovim. See the changed files, a unified diff and a conversation with Claude side by side, ask about a hunk, a selection or a file, and jump from the answer straight to the code it talks about.
 
@@ -21,6 +21,7 @@ Review code written by AI inside Neovim. See the changed files, a unified diff a
 - Not only the diff: select code in the source shown in the centre pane (`a` / visual `a`), or in any buffer of a file in the repository (`:'<,'>DifferAsk`), and ask about it or ask for a change. The review tab opens by itself if needed, even with no changes.
 - Ask for a change in the chat ("add a nil check here", "rename this") and the AI proposes edits: each one is shown in the chat as a small diff, and nothing is written until you apply it (`ga` one, `gA` all of that answer, `gr` rejects one). differ writes the file itself; the diff pane refreshes, and the next question tells the AI which proposals you applied or rejected.
 - Uses the **Claude Code CLI** or the **Codex CLI** (`ai.provider = "codex"`) with your subscription login. No API key. The AI can only read; it cannot edit anything itself (Claude Code: only the `Read`, `Grep`, `Glob` tools; Codex: its read-only sandbox).
+- Or call a model **over HTTP** (`ai.provider = "api"`): the Anthropic Messages API, or any OpenAI-compatible API (OpenAI, OpenRouter, Ollama, LM Studio, ...). See [HTTP APIs](#http-apis).
 - `:DifferTerminal` continues the same session in the real Claude Code or Codex UI. Wherever this README says Claude Code, Codex works the same way unless noted under [Codex](#codex).
 
 ## Requirements
@@ -105,11 +106,14 @@ Defaults (see `lua/differ/config.lua`):
 ```lua
 require("differ").setup({
   ai = {
-    provider = "claude",          -- "claude" | "codex" | "mock"
+    provider = "claude",          -- "claude" | "codex" | "api" | "mock"
     max_context_chars = 60000,    -- upper bound for the diff sent with a question
     exclude = { ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "secrets/**" }, -- never sent to the AI
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
     codex = { cmd = "codex", model = nil, extra_args = {}, timeout_ms = 300000 },
+    api = { format = "anthropic", url = nil, model = nil, api_key_env = nil, auth_cmd = nil,
+            max_tokens = 16000, effort = "medium", fallbacks = "default", structured = true,
+            max_steps = 25, headers = {}, curl = "curl", timeout_ms = 300000 },
   },
   git = { base = nil, include_untracked = true }, -- base nil = HEAD
   ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true }, -- files_view: "list" | "tree"
@@ -132,6 +136,39 @@ Everything works as with Claude Code, with these differences:
 - MCP servers in your Codex config are still loaded (Codex has no switch to turn them off per run); a call to one aborts the request.
 - Flags were checked against the current Codex CLI (`exec --json`, `--output-schema`, `exec resume`); pass anything your version needs in `ai.codex.extra_args`.
 
+## HTTP APIs
+
+`ai.provider = "api"` talks to a model over HTTP with `curl`. The model cannot see your files, so differ gives it three read-only tools — `read_file`, `search` (`git grep`) and `list_files` — and runs them itself, inside the repository: paths outside it, inside `.git` or matching `ai.exclude` are refused, and nothing is ever written. Answers, references and proposed changes work as with the CLI providers.
+
+Anthropic (the default format):
+
+```lua
+require("differ").setup({ ai = { provider = "api" } }) -- model: claude-opus-5-6
+```
+
+```
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+differ reads `ANTHROPIC_API_KEY`, then `ANTHROPIC_AUTH_TOKEN`, then the profile of `ant auth login` (`ant auth print-credentials --access-token`); set `api.auth_cmd` to any command that prints a token. Claude Opus 5.6 needs 30-day data retention; under zero data retention set `api.model = "claude-opus-5-5"`. Requests use adaptive thinking at `effort = "medium"` and server-side refusal fallbacks (`fallbacks = "default"`; set `false` to turn them off, as for a proxy or an older model).
+
+OpenAI-compatible:
+
+```lua
+-- OpenAI
+ai = { provider = "api", api = { format = "openai", model = "<model>" } }            -- OPENAI_API_KEY
+-- Ollama (no key)
+ai = { provider = "api", api = { format = "openai", model = "qwen2.5-coder",
+       url = "http://localhost:11434/v1/chat/completions", structured = false } }
+-- OpenRouter
+ai = { provider = "api", api = { format = "openai", model = "<model>",
+       url = "https://openrouter.ai/api/v1/chat/completions", api_key_env = "OPENROUTER_API_KEY" } }
+```
+
+`structured = true` asks for the answer as JSON in differ's schema (`response_format` json_schema); turn it off for servers that do not support it — a plain-text answer is then shown as it is, without references. The model needs tool calling to read files; without it, it answers from the diff alone.
+
+Differences from the CLI providers: the conversation is kept in Neovim's memory (`:DifferReset` forgets it); answers arrive in one piece; there is no terminal UI, so `T` and the edit session of the change request are not available (send the comments to the chat instead). Keys are taken from the environment or a command and passed to `curl` in a temporary file readable only by you, never on the command line.
+
 ## Safety
 
 - Claude Code: every request passes `--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config`, also on resumed sessions. The adapter checks the tool list Claude reports and aborts if it contains anything else.
@@ -140,7 +177,7 @@ Everything works as with Claude Code, with these differences:
 - Paths returned by the AI are untrusted: they must resolve (symlinks included) to a file inside the repository, otherwise they are refused.
 - Anything the AI reads or sees (diff text, files) is treated as data by the system prompt, but the tool restriction — not the prompt — is what keeps it read-only.
 - Proposed changes are untrusted too, and are checked again when you apply them: the file must be inside the repository (symlinks included) and not inside `.git` or matching `ai.exclude`; its buffer must have no unsaved changes; the text to replace must occur exactly once in the file as it is now; a new file is only created where none exists. Anything else is refused and shown in the chat.
-- Questions and the diff you ask about are sent to Anthropic through the Claude Code CLI, or to OpenAI through the Codex CLI.
+- Questions and the diff you ask about are sent to Anthropic through the Claude Code CLI, or to OpenAI through the Codex CLI; with `api`, to the configured URL, together with the contents of the files the model reads through its tools.
 
 ## Development
 
@@ -148,7 +185,7 @@ Everything works as with Claude Code, with these differences:
 make test        # needs plenary.nvim (PLENARY=/path/to/plenary.nvim if not auto-detected)
 ```
 
-Tests use fake `claude` and `codex` scripts and the mock adapter, so they run offline.
+Tests use fake `claude`, `codex` and `curl` scripts and the mock adapter, so they run offline.
 
 ## License
 

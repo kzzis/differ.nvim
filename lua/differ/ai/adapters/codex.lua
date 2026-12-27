@@ -183,15 +183,7 @@ local function status_text(tool)
 end
 
 --- Decode the final agent message (JSON when the schema is honoured, plain text otherwise).
----@param text string
----@return DifferResponse
-function M.parse_message(text)
-  local ok, decoded = pcall(vim.json.decode, text or "", { luanil = { object = true, array = true } })
-  if ok and type(decoded) == "table" and type(decoded.message) == "string" then
-    return { message = decoded.message, references = decoded.references or {}, edits = decoded.edits }
-  end
-  return { message = tostring(text or ""), references = {} }
-end
+M.parse_message = instructions.parse
 
 ---@class DifferCodexAdapter : DifferAdapter
 local Adapter = {}

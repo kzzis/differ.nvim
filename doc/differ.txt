@@ -5,7 +5,8 @@ INTRODUCTION                                                    *differ*
 
 Three panes: changed files, a unified diff and a conversation with Claude.
 Requires Neovim 0.11+, git and the Claude Code CLI or the Codex CLI
-(subscription login; `ai.provider = "codex"` for Codex, see |differ-codex|).
+(subscription login; `ai.provider = "codex"` for Codex, see |differ-codex|),
+or an HTTP API key (`ai.provider = "api"`, see |differ-api|).
 The AI is read-only (Read, Grep, Glob). When you ask for a change in the
 chat, it proposes edits, shown as small diffs; differ writes them only when you
 apply them (`ga`, `gA`), and tells the AI with the next question what you
@@ -159,11 +160,13 @@ CONFIGURATION                                           *differ-config*
 
 >lua
   require("differ").setup({
-    ai = { provider = "claude", -- "claude" | "codex" | "mock"
+    ai = { provider = "claude", -- "claude" | "codex" | "api" | "mock"
            max_context_chars = 60000,
            exclude = { ".env", "*.pem" },
            claude = { cmd = "claude", model = nil, timeout_ms = 300000 },
-           codex = { cmd = "codex", model = nil, timeout_ms = 300000 } },
+           codex = { cmd = "codex", model = nil, timeout_ms = 300000 },
+           api = { format = "anthropic", -- or "openai"
+                   url = nil, model = nil, effort = "medium" } },
     git = { base = nil, include_untracked = true },
     ui = { files_width = 38, files_view = "list", -- or "tree"
            chat_width = 50, syntax = true, word_diff = true },
@@ -193,6 +196,28 @@ says Claude Code, Codex works the same way, except that the edit session
 approvals, and continuing it resumes the most recent interactive Codex
 session of the repository (`codex resume --last`). Extra flags go in
 `ai.codex.extra_args`.
+
+==============================================================================
+HTTP APIS                                                    *differ-api*
+
+With `ai.provider = "api"` differ calls a model over HTTP with curl:
+`api.format = "anthropic"` (Messages API, default model claude-opus-5-6) or
+`"openai"` (any OpenAI-compatible chat completions URL: OpenAI, OpenRouter,
+Ollama, LM Studio; `api.model` is required). The model reads the repository
+only through three tools differ runs itself: read_file, search (git grep) and
+list_files. Paths outside the repository, inside .git or matching
+`ai.exclude` are refused; nothing is written.
+
+Credentials: Anthropic reads ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, then the
+profile of `ant auth login`; OpenAI format reads OPENAI_API_KEY (or
+`api.api_key_env`), and a local server needs none. `api.auth_cmd` can print a
+token instead. Keys reach curl through a temporary file, never argv.
+
+Options: `max_tokens`, `effort` (Anthropic), `fallbacks` (Anthropic
+server-side refusal fallbacks, "default" or false), `structured` (ask for the
+answer as JSON; false for servers without json_schema support), `max_steps`
+(tool rounds before the model must answer), `headers`, `url`, `timeout_ms`.
+There is no terminal UI for this provider (`T`, the edit session).
 
 ==============================================================================
 SAFETY                                                    *differ-safety*

@@ -1,5 +1,5 @@
 ---@class DifferConfig
----@field ai { provider: string, read_only: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer } }
+---@field ai { provider: string, read_only: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, api: DifferApiOptions }
 ---@field git { base: string?, include_untracked: boolean }
 ---@field ui { layout: string, files_width: integer, files_view: "list"|"tree", chat_width: integer, syntax: boolean, word_diff: boolean }
 ---@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean }
@@ -10,13 +10,29 @@ local M = {}
 ---@type DifferConfig
 M.defaults = {
   ai = {
-    provider = "claude", -- "claude" | "codex" | "mock"
+    provider = "claude", -- "claude" | "codex" | "api" | "mock"
     read_only = true, -- the AI only reads; changes it proposes are written by differ when you apply them
     max_context_chars = 60000, -- upper bound for the diff sent with a question
     -- files whose diffs are never sent to the AI (matched against the path and the file name)
     exclude = { ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "*.keystore", "secrets/**" },
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
     codex = { cmd = "codex", model = nil, extra_args = {}, timeout_ms = 300000 },
+    -- HTTP API: the Anthropic Messages API, or an OpenAI-compatible chat completions API
+    api = {
+      format = "anthropic", -- "anthropic" | "openai" (OpenAI, OpenRouter, Ollama, LM Studio, ...)
+      url = nil, -- nil: https://api.anthropic.com/v1/messages or https://api.openai.com/v1/chat/completions
+      model = nil, -- nil: claude-opus-5-6 (anthropic); required for openai
+      api_key_env = nil, -- nil: ANTHROPIC_API_KEY / OPENAI_API_KEY (anthropic also: ANTHROPIC_AUTH_TOKEN, then `ant auth login`)
+      auth_cmd = nil, -- argv that prints a bearer token, e.g. { "pass", "show", "openai" }
+      max_tokens = 16000,
+      effort = "medium", -- anthropic output_config.effort ("low" | "medium" | "high" | "xhigh" | "max"; nil: the API's default)
+      fallbacks = "default", -- anthropic server-side fallbacks when a model declines (false: off)
+      structured = true, -- ask for the answer as JSON in the schema (structured outputs)
+      max_steps = 25, -- tool rounds before the model has to answer
+      headers = {},
+      curl = "curl",
+      timeout_ms = 300000,
+    },
   },
   git = { base = nil, include_untracked = true }, -- nil: HEAD (or the empty tree before the first commit)
   -- files_view: "list" (name + directory per row) or "tree" (grouped by directory); `t` switches

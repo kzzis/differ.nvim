@@ -76,4 +76,18 @@ function M.schema(strict)
   }, { "message", "references" })
 end
 
+--- Read the final answer: JSON in the schema's shape, or else plain text taken as the message.
+--- A JSON answer wrapped in a ```json fence is accepted too.
+---@param text string
+---@return DifferResponse
+function M.parse(text)
+  text = text or ""
+  local body = vim.trim(text):match("^```%w*\n(.-)\n?```$") or text
+  local ok, decoded = pcall(vim.json.decode, body, { luanil = { object = true, array = true } })
+  if ok and type(decoded) == "table" and type(decoded.message) == "string" then
+    return { message = decoded.message, references = decoded.references or {}, edits = decoded.edits }
+  end
+  return { message = text, references = {} }
+end
+
 return M

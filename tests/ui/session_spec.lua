@@ -2279,4 +2279,33 @@ describe("review session (headless UI)", function()
       assert.are.equal("fake-thread", argv[#argv])
     end)
   end)
+
+  describe("the api provider", function()
+    local CURL = vim.fn.fnamemodify("tests/fixtures/fake-curl.sh", ":p")
+    it("answers in the chat after reading a file of the repository through its tools", function()
+      local fake = vim.fn.tempname()
+      vim.fn.mkdir(fake, "p")
+      local saved_dir, saved_key = vim.env.FAKE_DIR, vim.env.ANTHROPIC_API_KEY
+      vim.env.FAKE_DIR, vim.env.ANTHROPIC_API_KEY = fake, "sk-test"
+      vim.fn.writefile({ vim.json.encode({ stop_reason = "tool_use", content = { { type = "tool_use", id = "t1", name = "read_file", input = { path = "b.lua" } } } }) }, fake .. "/1.json")
+      vim.fn.writefile({ vim.json.encode({ stop_reason = "end_turn", content = { { type = "text", text = vim.json.encode({ message = "API says hi", references = {}, edits = {} }) } } }) }, fake .. "/2.json")
+      config.setup({ ai = { provider = "api", api = { curl = CURL } } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil
+      end)
+      local S = session.get()
+      session.ask("file")
+      assert.is_true(session.submit("what is this?"))
+      wait(function()
+        return not S.conv.busy and #S.conv.entries == 2
+      end)
+      vim.env.FAKE_DIR, vim.env.ANTHROPIC_API_KEY = saved_dir, saved_key
+      local chat = table.concat(buf_lines(S.layout.bufs.chat), "\n")
+      assert.is_truthy(chat:find("API says hi", 1, true))
+      assert.is_truthy(chat:find("Read (1)", 1, true))
+      local sent = vim.json.decode(table.concat(vim.fn.readfile(fake .. "/2.body"), "\n"))
+      assert.are.equal("1\tx", sent.messages[3].content[1].content) -- b.lua, read from the repository root
+    end)
+  end)
 end)
