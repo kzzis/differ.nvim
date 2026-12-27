@@ -18,7 +18,7 @@ Review code written by AI inside Neovim. See the changed files, a unified diff a
 - Review comments: `c` on a line, then `S` sends them all as one change request. They follow their lines after a reload and are marked outdated when the lines change. Sending to Claude Code starts an interactive session that may edit files but asks before every edit. That session is remembered for the repository while Neovim runs: sending again offers to continue it (the conversation is stored by Claude Code), `gT` reopens it, and when it exits its output stays available with `gL`; the chat and Markdown options never edit anything.
 - When an answer points at code, the diff moves there by itself (set `review.follow_references = false` to stop that).
 - Answers show the referenced code underneath; `<CR>` opens it in the centre pane (also for `path:line` written in the text, and for the previous version of deleted lines).
-- Not only the diff: select code in the source shown in the centre pane (`a` / visual `a`), or in any buffer of a file in the repository (`:'<,'>DifferAsk`), and ask about it or ask for a change. The review tab opens by itself if needed, even with no changes.
+- Not only the diff: select code in the source shown in the centre pane (`a` / visual `a`), or in any buffer of a file in the repository (`:'<,'>DifferAsk`), and ask about it or ask for a change. In an ordinary buffer the code stays where it is and only the chat opens beside it, even with no changes.
 - Ask for a change in the chat ("add a nil check here", "rename this") and the AI proposes edits: each one is shown in the chat as a small diff, and nothing is written until you apply it (`ga` one, `gA` all of that answer, `gr` rejects one). differ writes the file itself; the diff pane refreshes, and the next question tells the AI which proposals you applied or rejected.
 - Uses the **Claude Code CLI** or the **Codex CLI** (`ai.provider = "codex"`) with your subscription login. No API key. The AI can only read; it cannot edit anything itself (Claude Code: only the `Read`, `Grep`, `Glob` tools; Codex: its read-only sandbox).
 - Or call a model **over HTTP** (`ai.provider = "api"`): the Anthropic Messages API, or any OpenAI-compatible API (OpenAI, OpenRouter, Ollama, LM Studio, ...). See [HTTP APIs](#http-apis).
@@ -94,6 +94,8 @@ Outside the diff — any buffer of a file in the repository — `:DifferAsk` ask
 vim.keymap.set("n", "<leader>da", "<cmd>DifferAsk<cr>", { desc = "Differ: ask about this line" })
 vim.keymap.set("x", "<leader>da", ":DifferAsk<cr>", { desc = "Differ: ask about the selection" })
 ```
+
+The code stays on screen: only the chat and its question box open, on the right of the current tab. `<CR>` on a code location in the answer opens it in the code window, `q` hides the chat (the conversation is kept; asking again or `:DifferToggleChat` shows it), `:Differ` opens the full review with the same conversation, and `:DifferClose` ends it.
 
 The buffer's text is sent as it is (unsaved changes included); save it before applying a proposed change to it.
 

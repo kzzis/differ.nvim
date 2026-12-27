@@ -1,8 +1,8 @@
 local M = {}
 
 ---@class DifferLayout
----@field tab integer
----@field wins { files: integer, diff: integer, chat: integer?, input: integer? }
+---@field tab integer? tab page of the review UI (nil: only the chat was opened, beside the code)
+---@field wins { files: integer?, diff: integer?, chat: integer?, input: integer? }
 ---@field bufs { files: integer, diff: integer, chat: integer, input: integer }
 
 local function scratch(name, ft)
@@ -75,10 +75,9 @@ function M.widths(cfg, columns)
   }
 end
 
---- Open the three-pane layout in a new tab page.
----@param cfg DifferConfig
+--- The buffers of the panes, without any window yet.
 ---@return DifferLayout
-function M.open(cfg)
+function M.new()
   local bufs = {
     files = scratch("differ://files", "differ-files"),
     diff = scratch("differ://diff", "differ-diff"),
@@ -89,6 +88,22 @@ function M.open(cfg)
   -- Markdown highlighting from treesitter only: markdown renderer plugins draw tables and code
   -- blocks with virtual text that breaks in a narrow, wrapping pane.
   pcall(vim.treesitter.start, bufs.chat, "markdown")
+  return { wins = {}, bufs = bufs }
+end
+
+--- Open the three-pane layout in a new tab page.
+---@param cfg DifferConfig
+---@return DifferLayout
+function M.open(cfg)
+  local layout = M.new()
+  M.open_tab(layout, cfg)
+  return layout
+end
+
+---@param layout DifferLayout
+---@param cfg DifferConfig
+function M.open_tab(layout, cfg)
+  local bufs = layout.bufs
   vim.cmd("tabnew")
   local tab = vim.api.nvim_get_current_tabpage()
   local widths = M.widths(cfg, vim.o.columns)
@@ -100,10 +115,45 @@ function M.open(cfg)
   style(diff_win, { cursorline = true, number_only = true })
   M.style_chat(chat_win)
   style(files_win, { cursorline = true, fixed = true })
-  local layout = { tab = tab, wins = { files = files_win, diff = diff_win, chat = chat_win }, bufs = bufs }
+  layout.tab, layout.wins = tab, { files = files_win, diff = diff_win, chat = chat_win }
   M.open_input(layout)
   vim.api.nvim_set_current_win(files_win)
-  return layout
+end
+
+--- Open the chat and its question box at the right edge of the current tab page.
+---@param layout DifferLayout
+---@param cfg DifferConfig
+function M.open_chat(layout, cfg)
+  local width = M.widths(cfg, vim.o.columns).chat
+  local win = vim.api.nvim_open_win(layout.bufs.chat, false, { split = "right", win = -1, width = width })
+  M.style_chat(win)
+  layout.wins.chat = win
+  M.open_input(layout)
+end
+
+--- Close the chat and its question box. A tab page that would be left without a window gets one
+--- first: the diff in the review tab, an empty buffer beside the code.
+---@param layout DifferLayout
+function M.close_chat(layout)
+  M.close_input(layout)
+  local chat = layout.wins.chat
+  if chat and vim.api.nvim_win_is_valid(chat) then
+    local tab = vim.api.nvim_win_get_tabpage(chat)
+    local others = vim.iter(vim.api.nvim_tabpage_list_wins(tab)):any(function(w)
+      return w ~= chat and vim.api.nvim_win_get_config(w).relative == ""
+    end)
+    if not others then
+      local review = tab == layout.tab
+      local buf = review and layout.bufs.diff or vim.api.nvim_create_buf(true, false)
+      local win = vim.api.nvim_open_win(buf, false, { split = "left", win = chat })
+      if review then
+        style(win, { cursorline = true, number_only = true })
+        layout.wins.diff = win
+      end
+    end
+    vim.api.nvim_win_close(chat, true)
+  end
+  layout.wins.chat = nil
 end
 
 --- Window options of the conversation pane (also used after the terminal view hands the window back).
@@ -191,10 +241,8 @@ function M.apply(layout, cfg, want)
     layout.wins.files, opened.files = win, true
   end
   if want.chat and not M.shown(layout, "chat") then
-    local win = vim.api.nvim_open_win(layout.bufs.chat, false, { split = "right", win = -1, width = widths.chat })
-    M.style_chat(win)
-    layout.wins.chat, opened.chat = win, true
-    M.open_input(layout)
+    M.open_chat(layout, cfg)
+    opened.chat = true
   end
   for _, name in ipairs(M.PANES) do
     if not want[name] and M.shown(layout, name) then

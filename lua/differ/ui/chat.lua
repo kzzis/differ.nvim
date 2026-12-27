@@ -199,7 +199,8 @@ function M.render(conv, keys, opts)
 
   if #conv.entries == 0 then
     push("")
-    mark(push("  Ask about the change"), 2, 22, "DifferAITitle")
+    local title = conv.beside_code and "Ask about the code" or "Ask about the change"
+    mark(push("  " .. title), 2, 2 + #title, "DifferAITitle")
     push("")
     local rows = {
       { keys.ask, "ask about the hunk under the cursor" },
@@ -210,6 +211,16 @@ function M.render(conv, keys, opts)
       { keys.open_ref, "show the code of a reference" },
       { "za", "fold / unfold a turn" },
     }
+    if conv.beside_code then
+      rows = {
+        { keys.input_submit, "send the question" },
+        { keys.ask, "ask a follow-up (in this pane)" },
+        { keys.cancel, "cancel a running answer" },
+        { keys.open_ref, "open the code of a reference" },
+        { keys.close, "hide this pane (the chat is kept)" },
+        { ":Differ", "review all changes" },
+      }
+    end
     for _, row in ipairs(rows) do
       if row[1] then
         local key = string.format("  %-9s", row[1])

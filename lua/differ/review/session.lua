@@ -38,6 +38,7 @@ local M = {}
 ---@field files_width integer? width the file list was rendered for
 ---@field files_view "list"|"tree" layout of the file list
 ---@field zoom table<string, boolean>? panes shown before zooming in (set while one pane is shown full screen)
+---@field side { win: integer? }? the chat is shown beside the code (or hidden there), not in the review tab; win: the code window
 ---@field diff_cursor integer[]? cursor of the diff pane when it was last hidden
 ---@field files_map DifferFilesMap? where each file is shown in the file list
 ---@field collapsed table<string, boolean> tree view: closed directories (shared with `closed_dirs[root]`)
@@ -71,8 +72,13 @@ end
 
 ---@return DifferSession?
 function M.get()
-  if S and not vim.api.nvim_tabpage_is_valid(S.layout.tab) then
-    S = nil
+  if S and S.layout.tab and not vim.api.nvim_tabpage_is_valid(S.layout.tab) then
+    if S.side then -- the review tab was closed, the chat beside the code goes on
+      M.back()
+      S.layout.tab, S.layout.wins.files, S.layout.wins.diff, S.zoom = nil, nil, nil, nil
+    else
+      S = nil
+    end
   end
   return S
 end
@@ -156,6 +162,7 @@ local function render_chat()
   end
   local sess = S
   local keys = config.options.keys
+  sess.conv.beside_code = sess.side ~= nil
   sess.refmap = chat_ui.apply(sess.layout.bufs.chat, sess.layout.wins.chat, sess.conv, keys)
   -- animate the spinner in the winbar while the AI works
   if sess.conv.busy and not sess.spinner then
@@ -411,6 +418,75 @@ local function source_view_wo(win)
   wo.number, wo.signcolumn, wo.cursorlineopt, wo.wrap = true, "auto", "both", false
 end
 
+--- Show the running AI tool's own UI again in a chat pane that was just opened.
+---@param s DifferSession
+local function show_term(s)
+  local buf, win = s.term and s.term.buf, s.layout.wins.chat
+  if buf and vim.api.nvim_buf_is_valid(buf) and win_ok(win) then
+    layout.close_input(s.layout)
+    vim.api.nvim_win_set_buf(win, buf)
+    vim.wo[win].winbar = ""
+  end
+end
+
+--- Show the chat at the right edge of the current tab page, beside the code. The code windows stay
+--- as they are; a review tab, if there is one, stays open without its chat.
+local function dock_chat()
+  local s = S
+  if not s then
+    return
+  end
+  local L, cur = s.layout, vim.api.nvim_get_current_win()
+  if s.side and win_ok(L.wins.chat) and vim.api.nvim_win_get_tabpage(L.wins.chat) == vim.api.nvim_get_current_tabpage() then
+    if not layout.pane_of(L, cur) then
+      s.side.win = cur
+    end
+    return
+  end
+  M.terminal_log_close()
+  layout.close_chat(L)
+  s.zoom = nil
+  s.side = { win = cur }
+  layout.open_chat(L, config.options)
+  show_term(s)
+  render_chat()
+  M.update_input_bar()
+  M.update_bar()
+end
+
+--- Hide the chat shown beside the code. The conversation stays: asking again shows it.
+local function hide_side()
+  local s = S
+  if not (s and s.side) then
+    return
+  end
+  M.terminal_log_close()
+  layout.close_chat(s.layout)
+  if win_ok(s.side.win) and vim.api.nvim_win_get_tabpage(s.side.win) == vim.api.nvim_get_current_tabpage() then
+    vim.api.nvim_set_current_win(s.side.win)
+  end
+end
+
+--- From the chat beside the code to the review tab, opening it if there is none yet.
+---@param s DifferSession
+local function leave_side(s)
+  M.terminal_log_close()
+  layout.close_chat(s.layout)
+  s.side = nil
+  if s.layout.tab then
+    return vim.api.nvim_set_current_tabpage(s.layout.tab)
+  end
+  layout.open_tab(s.layout, config.options)
+  show_term(s)
+  render_files()
+  if s.selected and #s.files > 0 then
+    pcall(vim.api.nvim_win_set_cursor, s.layout.wins.files, { file_line(s.selected), 0 })
+  end
+  M.draw_notes()
+  render_chat()
+  M.update_input_bar()
+end
+
 --- Show exactly these panes. What a closed pane showed comes back when it is shown again: the
 --- diff (or the source shown in its place) at the same line, the chat, the file list.
 ---@param want table<string, boolean>
@@ -419,6 +495,9 @@ local function set_panes(want, focus)
   local s = S
   if not (s and next(want)) then
     return
+  end
+  if s.side then
+    leave_side(s)
   end
   local L = s.layout
   local cur = vim.api.nvim_get_current_win()
@@ -456,6 +535,7 @@ local function set_panes(want, focus)
     end
   end
   if opened.chat then
+    show_term(s)
     render_chat()
     M.update_input_bar()
   end
@@ -479,6 +559,18 @@ function reveal_pane(name, focus)
   if not S then
     return
   end
+  if S.side and vim.api.nvim_get_current_tabpage() ~= S.layout.tab then
+    if name == "chat" then
+      dock_chat()
+      if focus then
+        vim.api.nvim_set_current_win(S.layout.wins.chat)
+      end
+      return
+    end
+    local want = layout.visible(S.layout)
+    want[name], want.chat = true, true
+    return set_panes(want, focus and name or nil)
+  end
   if layout.shown(S.layout, name) then
     if focus then
       vim.api.nvim_set_current_win(S.layout.wins[name])
@@ -493,6 +585,13 @@ function reveal_pane(name, focus)
     want[name] = true
   end
   set_panes(want, focus and name or nil)
+end
+
+--- In the review tab: bring the chat back from beside the code.
+local function reveal_chat_here()
+  local want = layout.visible(S.layout)
+  want.chat = true
+  set_panes(want)
 end
 
 --- The pane the cursor is in (the question box counts as the chat; anything else: the diff).
@@ -562,10 +661,15 @@ function M.next_pane(dir)
     return set_panes({ [name] = true }, name)
   end
   local order = {}
-  for _, k in ipairs({ "files", "diff", "chat", "input" }) do
-    if win_ok(S.layout.wins[k]) then
-      order[#order + 1] = S.layout.wins[k]
+  local here = vim.api.nvim_get_current_tabpage()
+  local wins = S.layout.wins
+  for _, w in ipairs({ S.side and S.side.win or -1, wins.files or -1, wins.diff or -1, wins.chat or -1, wins.input or -1 }) do
+    if win_ok(w) and vim.api.nvim_win_get_tabpage(w) == here then
+      order[#order + 1] = w
     end
+  end
+  if #order == 0 then
+    return
   end
   local cur = vim.api.nvim_get_current_win()
   for i, w in ipairs(order) do
@@ -592,6 +696,16 @@ local function toggle_pane(name)
 end
 
 function M.toggle_chat()
+  if S and S.side then
+    local here = vim.api.nvim_get_current_tabpage()
+    local chat = S.layout.wins.chat
+    if here == S.layout.tab then
+      return reveal_chat_here()
+    elseif win_ok(chat) and vim.api.nvim_win_get_tabpage(chat) == here then
+      return hide_side()
+    end
+    return dock_chat()
+  end
   toggle_pane("chat")
 end
 
@@ -702,7 +816,12 @@ local function setup_keymaps()
   end
   local panes = { S.layout.bufs.files, S.layout.bufs.diff, S.layout.bufs.chat }
   for _, buf in ipairs(panes) do
-    map(buf, "close", M.close, "close")
+    map(buf, "close", function()
+      if S and S.side and buf == S.layout.bufs.chat then
+        return hide_side()
+      end
+      M.close()
+    end, "close (the chat beside the code: hide it)")
     map(buf, "refresh", M.refresh, "refresh")
   end
   for _, buf in ipairs({ S.layout.bufs.files, S.layout.bufs.diff, S.layout.bufs.chat, S.layout.bufs.input }) do
@@ -809,10 +928,11 @@ local function setup_keymaps()
     end, vim.tbl_extend("force", input_opts, { desc = "differ: new line" }))
   end
   vim.keymap.set("n", "<Esc>", function()
-    if S and win_ok(S.layout.wins.diff) then
-      vim.api.nvim_set_current_win(S.layout.wins.diff)
+    local win = S and (S.side and S.side.win or S.layout.wins.diff)
+    if win_ok(win) then
+      vim.api.nvim_set_current_win(win)
     end
-  end, vim.tbl_extend("force", input_opts, { desc = "differ: back to the diff" }))
+  end, vim.tbl_extend("force", input_opts, { desc = "differ: back to the diff / the code" }))
   map(b.input, "cancel", M.cancel, "cancel the AI request")
   vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
     group = augroup,
@@ -879,8 +999,17 @@ end
 
 local function show_chat()
   M.terminal_log_close() -- the chat pane may be showing Claude Code's old output
-  if S and not win_ok(S.layout.wins.chat) then
+  if S and S.side then
+    if vim.api.nvim_get_current_tabpage() == S.layout.tab then
+      reveal_chat_here()
+    else
+      dock_chat()
+    end
+  elseif S and not win_ok(S.layout.wins.chat) then
     reveal_pane("chat")
+  end
+  if S and not S.term then
+    layout.open_input(S.layout) -- it may have been closed on its own
   end
   M.update_input_bar()
 end
@@ -999,9 +1128,23 @@ function M.ask_followup()
   focus_input()
 end
 
+--- Is this session only a hidden chat about another repository? Then a question replaces it.
+---@param s DifferSession
+---@param abs string? file the question is about
+local function left_behind(s, abs)
+  local root = nav.realpath(s.root)
+  return s.side ~= nil
+    and s.layout.tab == nil
+    and not win_ok(s.layout.wins.chat)
+    and not s.conv.busy
+    and not s.term
+    and abs ~= nil
+    and not (root and nav.within(root, abs))
+end
+
 --- Ask about lines of a file as it is now, from the file itself rather than from the diff: the
---- source shown in the centre pane or any buffer of a file in the repository. Opens the review UI
---- first when it is not open (even when there are no changes to review).
+--- source shown in the centre pane or any buffer of a file in the repository. Outside the review
+--- tab the code stays on screen and only the chat opens, beside it.
 ---@param buf integer? buffer of the file (default: the current one)
 ---@param range { [1]: integer, [2]: integer }? lines of the file (nil: the cursor line)
 ---@param whole boolean? the whole file
@@ -1036,20 +1179,28 @@ function M.ask_code(buf, range, whole)
     if not ctx then
       return notify(err, vim.log.levels.WARN)
     end
+    if s.term then
+      return notify(product() .. " is open in the chat pane; close it first", vim.log.levels.WARN)
+    end
     s.pending = ctx
     if vim.api.nvim_get_current_tabpage() ~= s.layout.tab then
-      vim.api.nvim_set_current_tabpage(s.layout.tab)
+      dock_chat()
     end
     focus_input()
   end
 
   local s = M.get()
+  if s and left_behind(s, abs) then
+    M.close()
+    s = nil
+  end
   if s then
     return finish(s)
   end
   M.open({
     cwd = vim.fs.dirname(abs),
     allow_empty = true,
+    side = true,
     on_open = function(opened)
       finish(opened)
     end,
@@ -1058,23 +1209,28 @@ end
 
 --- :DifferAsk — in the diff or the file list, about the diff; in any other buffer of a file, about
 --- its code (the selected lines, the cursor line, or with `file` the whole file).
---- `repo` asks about the repository and its history from anywhere, opening the review UI if needed.
+--- `repo` asks about the repository and its history from anywhere.
 ---@param scope "hunk"|"file"|"all"|"repo"|nil
 ---@param range { [1]: integer, [2]: integer }?
 function M.ask_command(scope, range)
   local s = M.get()
   if scope == "repo" then
+    local name = vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or ""
+    local abs = name ~= "" and nav.realpath(name) or nil
+    if s and left_behind(s, abs) then
+      M.close()
+      s = nil
+    end
     if s or not config.options.ai.history then
       if s and vim.api.nvim_get_current_tabpage() ~= s.layout.tab then
-        vim.api.nvim_set_current_tabpage(s.layout.tab)
+        dock_chat()
       end
       return M.ask("repo")
     end
-    local name = vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or ""
-    local abs = name ~= "" and nav.realpath(name) or nil
     return M.open({
       cwd = abs and vim.fs.dirname(abs) or nil,
       allow_empty = true,
+      side = true,
       on_open = function()
         M.ask("repo")
       end,
@@ -1086,6 +1242,12 @@ function M.ask_command(scope, range)
     for _, b in pairs(s.layout.bufs) do
       own = own or b == buf
     end
+  end
+  if s and not scope and (buf == s.layout.bufs.chat or buf == s.layout.bufs.input) then
+    if s.pending then
+      return focus_input()
+    end
+    return M.ask_followup()
   end
   if own or scope == "all" then
     if range then
@@ -1768,7 +1930,43 @@ function M.show_old(rel, line, end_line, focus)
   enter_source_view(buf, rel .. " (previous version)", line or 1, end_line, focus)
 end
 
---- Show the code a reference points at in the centre pane. Every path from the AI is validated.
+--- Open a file in the code window beside the chat.
+---@param abs string
+---@param line integer
+---@param end_line integer?
+local function open_beside(abs, line, end_line)
+  local s = S
+  local win = s.side.win
+  local here = vim.api.nvim_get_current_tabpage()
+  if not (win_ok(win) and vim.api.nvim_win_get_tabpage(win) == here) then
+    win = vim.iter(vim.api.nvim_tabpage_list_wins(here)):find(function(w)
+      return not layout.pane_of(s.layout, w)
+        and vim.api.nvim_win_get_config(w).relative == ""
+        and vim.bo[vim.api.nvim_win_get_buf(w)].buftype == ""
+    end)
+  end
+  local buf = vim.fn.bufadd(abs)
+  vim.bo[buf].buflisted = true
+  if win then
+    vim.api.nvim_set_current_win(win)
+    vim.cmd("normal! m'") -- <C-o> comes back here
+    if vim.api.nvim_win_get_buf(win) ~= buf then
+      local ok, err = pcall(vim.api.nvim_win_set_buf, win, buf)
+      if not ok then
+        return notify(tostring(err), vim.log.levels.WARN)
+      end
+    end
+  else
+    win = vim.api.nvim_open_win(buf, true, { split = "left", win = s.layout.wins.chat })
+    vim.api.nvim_win_set_width(s.layout.wins.chat, layout.widths(config.options, vim.o.columns).chat)
+  end
+  s.side.win = win
+  vim.api.nvim_win_set_cursor(win, { nav.clamp_line(line, vim.api.nvim_buf_line_count(buf)), 0 })
+  vim.cmd("normal! zvzz")
+  flash(buf, line, end_line)
+end
+
+--- Show the code a reference points at in the centre pane, or beside the chat in the code window. Every path from the AI is validated.
 ---@param ref { file: string, line: integer?, end_line: integer?, side: string? }
 ---@param sig string? signature of the changes when the answer was written
 ---@param opts { focus: boolean?, quiet: boolean? }? focus = false keeps the cursor where it is (follow mode); quiet = no warnings
@@ -1784,7 +1982,22 @@ function M.show_source(ref, sig, opts)
       notify(msg, vim.log.levels.WARN)
     end
   end
-  if not layout.shown(s.layout, "diff") then
+  local beside = s.side ~= nil and vim.api.nvim_get_current_tabpage() ~= s.layout.tab
+  if beside and focus == false then
+    return -- the code window is the user's: it only moves when they open a reference
+  end
+  if beside and ref.side ~= "old" and type(ref.file) == "string" then
+    local r = resolve_ref(s, ref.file)
+    if r then
+      if sig and s.sig and sig ~= s.sig then
+        warn("The files changed since this answer; the line may have moved")
+      end
+      return open_beside(r.abs, tonumber(ref.line) or 1, tonumber(ref.end_line))
+    end
+  end
+  -- removed lines and deleted files are only in the review tab
+  local gone = beside and (ref.side == "old" or find_change(s, ref.file) ~= nil)
+  if gone or (not beside and not layout.shown(s.layout, "diff")) then
     if focus == false then
       return -- following references never changes the panes on screen
     end
@@ -2196,11 +2409,18 @@ function M.apply_all_edits()
 end
 
 --- Open the review UI (or focus it if it is already open).
----@param opts { cwd: string?, allow_empty: boolean?, on_open: fun(s: DifferSession)? }? cwd: find the repository from here; allow_empty: open even with no changes (to ask about code); on_open: called once it is open
+---@param opts { cwd: string?, allow_empty: boolean?, side: boolean?, on_open: fun(s: DifferSession)? }? cwd: find the repository from here; allow_empty: open even with no changes (to ask about code); side: only the chat, beside the code in the current tab page; on_open: called once it is open
 function M.open(opts)
   opts = opts or {}
   local cur = M.get()
-  if cur then
+  if cur and cur.side then
+    local want = layout.visible(cur.layout)
+    if not (want.files or want.diff) then
+      want.files, want.diff = true, true
+    end
+    want.chat = true
+    return set_panes(want)
+  elseif cur then
     return vim.api.nvim_set_current_tabpage(cur.layout.tab)
   end
   if opening then
@@ -2224,7 +2444,8 @@ function M.open(opts)
       return notify(tostring(adapter), vim.log.levels.ERROR)
     end
     S = {
-      layout = layout.open(cfg),
+      layout = opts.side and layout.new() or layout.open(cfg),
+      side = opts.side and {} or nil,
       root = changes.root,
       base = changes.base,
       files = changes.files,
@@ -2261,6 +2482,20 @@ function M.open(opts)
         end
       end,
     })
+    -- beside the code, the question box goes away with the chat (:q)
+    vim.api.nvim_create_autocmd("WinClosed", {
+      group = augroup,
+      callback = function(ev)
+        local s = S
+        if s and s.side and tonumber(ev.match) == s.layout.wins.chat then
+          vim.schedule(function()
+            if S == s and s.side and not win_ok(s.layout.wins.chat) then
+              layout.close_chat(s.layout)
+            end
+          end)
+        end
+      end,
+    })
     -- the file list shortens directories to its width: redraw when the window is resized
     vim.api.nvim_create_autocmd("WinResized", {
       group = augroup,
@@ -2294,6 +2529,9 @@ function M.open(opts)
           M.refresh()
         end
       end)
+    end
+    if opts.side then
+      dock_chat()
     end
     if opts.on_open then
       opts.on_open(S)
@@ -2389,7 +2627,12 @@ function M.close()
     cur.watch.stop()
   end
   local tab = cur.layout.tab
-  if #vim.api.nvim_list_tabpages() > 1 then
+  if cur.side then
+    layout.close_chat(cur.layout)
+  end
+  if not tab then
+    -- only the chat was open, beside the code
+  elseif #vim.api.nvim_list_tabpages() > 1 then
     vim.cmd(vim.api.nvim_tabpage_get_number(tab) .. "tabclose")
   else
     vim.cmd("enew")

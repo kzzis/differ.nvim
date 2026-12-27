@@ -39,8 +39,8 @@ COMMANDS                                                *differ-commands*
                         source shown in the centre pane, or a file in another
                         tab or window), asks about its code as it is now: the
                         range, the cursor line, or with "file" the whole
-                        file. The review tab opens first if needed, even when
-                        there are no changes. Ask for a change there and the
+                        file. Outside the review tab only the chat opens, beside
+                        the code, even when there are no changes. Ask for a change there and the
                         AI proposes edits as usual (`ga` / `gA` apply them).
                         See |differ-code|.
 :DifferCancel         Cancel the running request.
@@ -153,6 +153,12 @@ in the repository, use :DifferAsk, for example with global mappings:
   vim.keymap.set("n", "<leader>da", "<cmd>DifferAsk<cr>")
   vim.keymap.set("x", "<leader>da", ":DifferAsk<cr>")
 <
+The code stays on screen: only the chat and its question box open, on the
+right of the current tab page. There, `<CR>` on a code location opens it in
+the code window and `q` hides the chat (the conversation is kept; asking again
+or :DifferToggleChat shows it). :Differ opens the full review with the same
+conversation, :DifferClose ends it.
+
 The lines are sent as they are in the buffer (unsaved text included; save the
 file before applying a proposed change to it). `ai.exclude` applies, and
 files outside the repository under review are refused.
