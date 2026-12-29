@@ -17,7 +17,7 @@ function M.new(cfg, root)
   elseif provider == "codex" then
     return require("differ.ai.adapters.codex").new(cfg.ai.codex)
   elseif provider == "mock" then
-    return require("differ.ai.adapters.mock").new()
+    return require("differ.ai.adapters.mock").new(cfg.ai.mock)
   end
   error("differ: unknown ai.provider '" .. tostring(provider) .. "'")
 end

@@ -6,7 +6,8 @@ local M = {}
 ---@field delay_ms integer? delay between chunks (0 = on the next loop iteration)
 ---@field fail string? when set, send() ends with this error
 ---@field tools DifferTool[]? tool calls reported before the answer
----@field response fun(request: DifferRequest): DifferResponse? override the answer
+---@field tool_delay_ms integer? delay between tool calls (the answer starts after the last one)
+---@field response (fun(request: DifferRequest): DifferResponse)? override the answer (it may carry `tools`, reported before it)
 
 ---@class DifferMockAdapter : DifferAdapter
 ---@field requests DifferRequest[] every request received (for assertions)
@@ -63,15 +64,21 @@ function Adapter:send(request, cb)
       cb.on_status("Thinking")
     end)
   end
-  for i, tool in ipairs(opts.tools or {}) do
-    later(0, function()
+  local tool_delay = opts.tool_delay_ms or 0
+  local tools = response.tools or opts.tools or {}
+  for i, tool in ipairs(tools) do
+    later(tool_delay * (i - 1), function()
+      if cb.on_status and tool.name == "Read" and tool.path then
+        cb.on_status("Reading " .. vim.fs.basename(tool.path))
+      end
       if cb.on_tool then
         cb.on_tool(vim.tbl_extend("force", { id = "mock" .. i }, tool))
       end
     end)
   end
+  local start = tool_delay * #tools
   if opts.fail then
-    later(delay, function()
+    later(start + delay, function()
       cb.on_error(opts.fail)
     end)
   else
@@ -93,14 +100,14 @@ function Adapter:send(request, cb)
       if piece == "" then
         break
       end
-      later(delay * tick, function()
+      later(start + delay * tick, function()
         if cb.on_chunk then
           cb.on_chunk(piece)
         end
       end)
       tick = tick + 1
     end
-    later(delay * tick, function()
+    later(start + delay * tick, function()
       cb.on_complete(response)
     end)
   end

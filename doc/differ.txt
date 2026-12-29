@@ -202,7 +202,10 @@ CONFIGURATION                                           *differ-config*
   })
 <
 
-Use `provider = "mock"` to try the UI without the CLI.
+Use `provider = "mock"` to try the UI without the CLI. `ai.mock` takes
+`response` (a function of the request that returns the answer, which may carry
+`tools` to report first), `delay_ms`, `words_per_tick` and `tool_delay_ms`;
+demo/init.lua uses them to play a scripted tour.
 
 Highlight groups: DifferUserBand, DifferAIBand, DifferUserTitle,
 DifferAITitle, DifferMeta, DifferRef, DifferKey, DifferError,

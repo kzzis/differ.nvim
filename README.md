@@ -1,8 +1,130 @@
 # differ.nvim
 
-A tool for deep code reading with AI, inside Neovim. Read code together with Claude, Codex or any model behind an API — what changed, why it was written this way, how it fits the rest of the repository — and follow every answer straight back to the code it talks about.
+**English** | [日本語](README.ja.md)
 
-Review code written by AI inside Neovim. See the changed files, a unified diff and a conversation with Claude side by side, ask about a hunk, a selection or a file, and jump from the answer straight to the code it talks about.
+Read code with AI, inside Neovim. Ask Claude, Codex or any model behind an API how the code works — and let it **walk you through the code step by step**, file by file, with the explanation right under the lines it talks about.
+
+![Guided tour: select a function, ask, and step through the flow across files](docs/tour-en.gif)
+
+<sub>The demo runs on the [sample repository](demo/sample) with a scripted answer (`ai.provider = "mock"`); see [Demo](#demo). [MP4](docs/tour-en.mp4)</sub>
+
+## Why
+
+AI writes code faster than we can read it. differ.nvim is built for the reading part:
+
+- **Guided tours** — ask "how does this work?" and the answer is a path through the code. The code window jumps from step to step, across files, and each explanation sits under its lines. `<CR>` next, `<BS>` back, `q` done.
+- **Review AI-written changes** — the changed files, a unified diff with word diff and syntax colours, and a conversation with the AI side by side.
+- **Every answer points back to the code** — references open in place, the diff follows the answer, and `path:line` in the text is clickable.
+- **Read-only by design** — the AI can only read. Changes it proposes are shown as diffs and written by differ only when you apply them. (The one exception is a change request you send to Claude Code yourself, which asks before every edit.)
+- **Your subscription, your choice** — the Claude Code CLI or the Codex CLI (no API key), or any model over HTTP (Anthropic, OpenAI, OpenRouter, Ollama, LM Studio, ...).
+
+## Contents
+
+- [Guided tours](#guided-tours)
+- [Requirements](#requirements) · [Install](#install) · [Quick start](#quick-start)
+- [Features](#features): [review the diff](#review-the-diff) · [notes](#why-was-it-written-this-way-notes) · [ask about any code](#ask-about-any-code) · [proposed changes](#proposed-changes) · [review comments](#review-comments-and-change-requests) · [git history](#git-history) · [panes](#panes-and-layout)
+- [Keys](#keys) · [Commands](#commands) · [Configuration](#configuration)
+- [Providers](#providers): [Claude Code](#claude-code) · [Codex](#codex) · [HTTP APIs](#http-apis) · [mock](#mock)
+- [Safety](#safety) · [Demo](#demo) · [Development](#development)
+
+## Guided tours
+
+A tour is an answer given as ordered steps through the code: "the request lands here, then this is called, then that is written". differ shows each step **in the code itself** — the lines are highlighted and the explanation is drawn under them as virtual lines, so your files are never changed.
+
+```
+  12 export async function placeOrder(body: OrderRequest) {
+  13   if (!body.customerId || !body.items?.length) {
+  14     return { status: 400, json: { error: "customerId and items are required" } };
+  15   }
+     ╭─ 󰆋 1/7
+     │ POST /orders lands here (server.ts routes it by method and path). Without
+     │ customerId or items the request ends with 400 before anything is touched.
+     ╰─ <CR> next · q end
+```
+
+### Start a tour
+
+| From | How |
+|---|---|
+| Any buffer of a file in the repository | Select the lines and run `:'<,'>DifferTour` (or `:DifferTour` for the cursor line). The question box opens; type your question, or press `<CR>` to send the default one (it is in Japanese, so the answer will be too — type your own for English). |
+| With your own question | `:DifferTour how is the token refreshed?` asks it right away. |
+| The chat | `gw` tours the code the conversation is about — ask first, then say "show me". |
+| The review tab (`:Differ`) | Select lines in the diff or the shown source and run `:DifferTour`; the tour opens in an ordinary tab page so the code has the whole screen. |
+
+Map it if you use it often:
+
+```lua
+vim.keymap.set("n", "<leader>dt", "<cmd>DifferTour<cr>", { desc = "Differ: tour from this line" })
+vim.keymap.set("x", "<leader>dt", ":DifferTour<cr>", { desc = "Differ: tour of the selection" })
+```
+
+### Walk through it
+
+While the AI answers, the chat shows what it reads and searches. When the answer arrives the code window jumps to step 1.
+
+| Where | Key | Action |
+|---|---|---|
+| buffer of the current step | `<CR>` | next step (opens the next file if needed) |
+| buffer of the current step | `<BS>` | previous step |
+| buffer of the current step | `q` | end the tour: the highlights and notes disappear |
+| chat | `<CR>` on a step | jump to that step |
+| anywhere | `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` | the same from any window (`:DifferTourNext` after the end starts the last tour again) |
+
+The step keys exist **only in the buffer of the current step and only while the tour is on**; your own mappings on `<CR>`, `<BS>` and `q` come back when the tour moves on or ends. Change them with `keys.tour_next`, `keys.tour_prev`, `keys.tour_end` (and `keys.tour` for `gw`).
+
+The chat keeps the whole tour: a one-to-three sentence summary, then every step with its location and explanation, the current one marked `▶`. Ask a follow-up (`a`) about any step — the conversation goes on as usual.
+
+### How it works
+
+- The question is sent with the selected code (or the cursor line) and an instruction to answer as a tour: 3 to 12 steps in the order the code runs, each pointing at a short range of current lines, with at most five lines of text.
+- The AI reads the repository with its read-only tools and follows calls into other files.
+- Steps are untrusted like any reference: a path must resolve inside the repository (symlinks included), or the step is refused with a warning and you can go on to the next one.
+- If the answer arrives while you are typing elsewhere, differ does not steal the cursor: "The tour is ready: `:DifferTourNext` starts it".
+
+## Requirements
+
+- Neovim 0.11+
+- `git`
+- One AI provider:
+  - [Claude Code](https://claude.com/claude-code) logged in (`claude` on `$PATH`), or
+  - the [Codex CLI](https://github.com/openai/codex) logged in (`codex login`, `codex` on `$PATH`), or
+  - `curl` and an API key (or a local server such as Ollama) for the [HTTP provider](#http-apis), or
+  - nothing at all: the [`mock` provider](#mock) tries the UI offline
+- A [Nerd Font](https://www.nerdfonts.com) for the icons (or set your own in `ui.icons`)
+- Optional: `nvim-web-devicons` or `mini.icons` (file icons), treesitter parsers (syntax colours)
+
+## Install
+
+[lazy.nvim](https://github.com/folke/lazy.nvim):
+
+```lua
+{
+  "kzzis/differ.nvim",
+  cmd = { "Differ", "DifferAsk", "DifferTour", "DifferClose", "DifferRefresh", "DifferToggleChat",
+          "DifferCancel", "DifferReset", "DifferTerminal", "DifferBack" },
+  keys = {
+    { "<leader>df", "<cmd>Differ<cr>", desc = "Differ: review changes" },
+    { "<leader>dt", "<cmd>DifferTour<cr>", desc = "Differ: tour from this line" },
+    { "<leader>dt", ":DifferTour<cr>", mode = "x", desc = "Differ: tour of the selection" },
+    { "<leader>da", "<cmd>DifferAsk<cr>", desc = "Differ: ask about this line" },
+    { "<leader>da", ":DifferAsk<cr>", mode = "x", desc = "Differ: ask about the selection" },
+  },
+  opts = {},
+}
+```
+
+Other plugin managers: add the repository and call `require("differ").setup({})`.
+
+## Quick start
+
+1. Open any file of a git repository, select a function and run `:'<,'>DifferTour`. Press `<CR>` to send the default question, then `<CR>` to step through the answer.
+2. After the AI has written some code, run `:Differ` to review the changes: `]c` / `[c` move between hunks, `K` explains why a hunk was written this way, `a` asks about it.
+
+## Features
+
+### Review the diff
+
+`:Differ` opens a tab with three panes:
 
 ```
 ┌ Changes ──┬ diff ─────────────────────┬ Claude ─────────────┐
@@ -11,44 +133,52 @@ Review code written by AI inside Neovim. See the changed files, a unified diff a
 └───────────┴───────────────────────────┴─────────────────────┘
 ```
 
-- Git changes against `HEAD` (staged, unstaged and untracked), refreshed automatically.
-- Ask the AI about the current hunk, selected diff lines, a file or all changes; follow-up questions keep the context.
-- `K` on a hunk asks Claude why it was implemented this way and shows a short note right under the hunk header (virtual lines only: files, git and the diff are never changed; a note disappears when its hunk changes).
-- `a` on a hunk (or selection) that has a note continues from it: the note's question and answer open the chat, and the AI gets them with the diff.
-- Review comments: `c` on a line, then `S` sends them all as one change request. They follow their lines after a reload and are marked outdated when the lines change. Sending to Claude Code starts an interactive session that may edit files but asks before every edit. That session is remembered for the repository while Neovim runs: sending again offers to continue it (the conversation is stored by Claude Code), `gT` reopens it, and when it exits its output stays available with `gL`; the chat and Markdown options never edit anything.
-- When an answer points at code, the diff moves there by itself (set `review.follow_references = false` to stop that).
-- Answers show the referenced code underneath; `<CR>` opens it in the centre pane (also for `path:line` written in the text, and for the previous version of deleted lines).
-- Not only the diff: select code in the source shown in the centre pane (`a` / visual `a`), or in any buffer of a file in the repository (`:'<,'>DifferAsk`), and ask about it or ask for a change. In an ordinary buffer the code stays where it is and only the chat opens beside it, even with no changes.
-- Ask for a change in the chat ("add a nil check here", "rename this") and the AI proposes edits: each one is shown in the chat as a small diff, and nothing is written until you apply it (`ga` one, `gA` all of that answer, `gr` rejects one). differ writes the file itself; the diff pane refreshes, and the next question tells the AI which proposals you applied or rejected.
-- Uses the **Claude Code CLI** or the **Codex CLI** (`ai.provider = "codex"`) with your subscription login. No API key. The AI can only read; it cannot edit anything itself (Claude Code: only the `Read`, `Grep`, `Glob` tools; Codex: its read-only sandbox).
-- Or call a model **over HTTP** (`ai.provider = "api"`): the Anthropic Messages API, or any OpenAI-compatible API (OpenAI, OpenRouter, Ollama, LM Studio, ...). See [HTTP APIs](#http-apis).
-- `:DifferTerminal` continues the same session in the real Claude Code or Codex UI. Wherever this README says Claude Code, Codex works the same way unless noted under [Codex](#codex).
+- Git changes against `HEAD` (staged, unstaged and untracked), refreshed automatically when files change. Set `git.base` to compare with another revision.
+- The file list has two views: `list` (one row per file with its directory) and `tree` (files grouped under directories; a directory holding only one subdirectory shares its line, as in `src/app/`). `t` switches. In the tree, directories close (`▸`, with the number of files they hold) and open (`▾`); `]f` / `[f` follow the order on screen and skip closed directories. The view and the closed directories of each repository are kept for the next `:Differ` while Neovim runs; `ui.files_view` sets the starting view.
+- Ask about the current hunk, selected diff lines (`a`), a file (`a` in the file list) or all changes (`:DifferAsk all`). Follow-up questions keep the context.
+- When an answer points at code, the diff moves there by itself (`review.follow_references = false` stops that). Answers show the referenced code underneath; `<CR>` opens it in the centre pane — also for `path:line` written in the text, and for the previous version of deleted lines.
 
-## Requirements
+### "Why was it written this way?" notes
 
-- Neovim 0.11+
-- `git`
-- [Claude Code](https://claude.com/claude-code) logged in (`claude` on `$PATH`), or the [Codex CLI](https://github.com/openai/codex) logged in (`codex login`, `codex` on `$PATH`) — or use the `mock` provider to try the UI offline
-- A [Nerd Font](https://www.nerdfonts.com) for the icons (or set your own in `ui.icons`)
-- Optional: `nvim-web-devicons` or `mini.icons` (file icons), treesitter parsers (syntax colors)
+`K` on a hunk asks the AI why it was implemented this way and shows a short note right under the hunk header. `K` opens a question box with the default question filled in (Enter sends it, or edit it first); `gK` asks right away; in visual mode both work on just the selected lines. Notes are virtual lines only — files, git and the diff are never changed — and disappear when their hunk changes. `gh` shows / hides them. `a` on a hunk with a note continues from it: the note's question and answer open the chat and the AI gets them with the diff.
 
-## Install
+### Ask about any code
 
-lazy.nvim:
+Not only the diff. Select code in the source shown in the centre pane (`a` / visual `a`), or in **any buffer of a file in the repository** (`:'<,'>DifferAsk`), and ask about it or ask for a change. With a range it asks about those lines, without one about the cursor line, and `:DifferAsk file` about the whole file.
 
-```lua
-{
-  "kzzis/differ.nvim",
-  cmd = { "Differ", "DifferAsk", "DifferClose", "DifferRefresh", "DifferToggleChat",
-          "DifferCancel", "DifferReset", "DifferTerminal", "DifferBack" },
-  keys = { { "<leader>df", "<cmd>Differ<cr>", desc = "Differ" } },
-  opts = {},
-}
-```
+In an ordinary buffer the code stays on screen: only the chat and its question box open on the right of the current tab, even with no changes. `<CR>` on a code location in the answer opens it in the code window, `q` hides the chat (the conversation is kept; asking again or `:DifferToggleChat` shows it), `:Differ` opens the full review with the same conversation and `:DifferClose` ends it. The buffer's text is sent as it is, unsaved changes included.
 
-## Usage
+### Proposed changes
 
-`:Differ` opens the review tab. Keys (buffer-local, all configurable):
+Ask for a change in the chat ("add a nil check here", "rename this") and the AI proposes edits. Each one is shown in the chat as a small diff, and nothing is written until you apply it: `ga` applies one, `gA` all of that answer, `gr` rejects one (a failed one can be applied again). differ writes the file itself, the diff pane refreshes, and the next question tells the AI which proposals you applied or rejected. Save a buffer before applying a change to it.
+
+### Review comments and change requests
+
+`c` on a line (or a selection) adds a review comment; the same key edits it and an empty text deletes it. `gC` lists the comments. Comments follow their lines after a reload and are marked outdated when the lines change.
+
+`S` sends them all as one change request:
+
+- to the **read-only chat**,
+- to **Claude Code**: an interactive session that may edit files but asks before every edit. The session is remembered for the repository while Neovim runs — sending again offers to continue it, `gT` reopens it, and when it exits its output stays available with `gL`,
+- **copied as Markdown**, or **saved as a file**.
+
+Only the Claude Code option edits anything.
+
+### Git history
+
+`:DifferAsk repo` asks about the repository and its history ("when and why did this change?"). Claude Code and the HTTP provider read the history through four read-only tools that differ provides (log, show, blame, old versions of files); Codex runs `git` in its read-only sandbox. Turn it off with `ai.history = false` (this removes the tools; Codex can still run `git`).
+
+### Panes and layout
+
+- One, two or three panes. `<leader>dz` shows the pane you are in full screen (handy on a narrow terminal); while zoomed, `]w` / `[w` switch which pane fills the screen, and whatever needs another pane takes its place (`a` shows the chat with the question box, `]c` or opening a reference shows the diff). `<leader>dz` again brings back the panes shown before.
+- `:DifferPanes diff chat` (any of `files`, `diff`, `chat`; none: all three) or `<leader>dl` / `<leader>dc` / `<leader>dd` pick the panes directly. A hidden pane comes back as it was. Following references never brings back a hidden diff.
+- Move between panes with your usual window keys (`<C-w>h/j/k/l`, AstroNvim's `<C-h/j/k/l>`), or `]w` / `[w`.
+- Mouse: click a file to select it (double click: go to its diff), click a code location or a file in the chat to open it, click `Files` / `Chat` in the centre pane's top bar to show or hide those panes.
+- `:DifferTerminal` (`T` in the chat) continues the same session in the real Claude Code or Codex UI.
+
+## Keys
+
+Buffer-local, all configurable in `keys` (set one to `false` to disable it).
 
 | Pane | Key | Action |
 |---|---|---|
@@ -56,59 +186,57 @@ lazy.nvim:
 | any | `]f` `[f` | next / previous file |
 | any | `R` | refresh now |
 | any | `q` | close |
-| files | `<CR>` | focus the diff |
-| files | `t` | switch between the list and the tree view (`:DifferFilesView [list\|tree]`) |
-| files (tree) | `<CR>` / click on a directory, `za` | open / close the directory (`za` on a file closes its directory) |
-| files (tree) | `zM` / `zR` | close / open all directories |
+| any | `<C-c>` | cancel the running request |
+| any | `<leader>dl` / `<leader>dc` / `<leader>dd` | show / hide the file list / the chat / the diff |
+| any | `<leader>dz` | zoom the pane under the cursor; again: back to the panes shown before |
+| any | `]w` `[w` | next / previous pane (while zoomed: show that pane full screen) |
+| files | `<CR>` | focus the diff (tree view, on a directory: open / close it) |
+| files | `a` | ask about the file |
+| files | `t` | switch between the list and the tree view |
+| files (tree) | `za` / `zM` / `zR` | open or close the directory / close all / open all |
 | diff | `<CR>` | open the source at this line (deleted line: previous version) |
 | diff | `a` / visual `a` | ask about the hunk / the selected lines |
-| files | `a` | ask about the file |
-| diff | `K` / `gK` | explain why the hunk was implemented this way, as a note under the hunk: `K` opens a question box (the default question is filled in; Enter sends it, or edit it first), `gK` asks the default question right away |
-| diff | visual `K` / `gK` | the same for just the selected lines (the note sits under the last of them) |
+| diff | `K` / `gK` (also visual) | explain why the hunk was written this way: with a question box / right away |
 | diff | `gh` | show / hide the notes |
-| diff | `c` / visual `c` | comment on the line / the selected lines (the same key edits it; an empty text deletes it) |
-| diff | `gC` | list the comments: jump, edit or delete |
-| diff / chat | `gT` / `gL` | continue the Claude Code session that may edit files / show the output of the last Claude Code view again (`q` goes back) |
-| diff | `S` | send the comments as a change request: to the read-only chat, to Claude Code (it asks before every edit), copy as Markdown, or save as a file |
+| diff | `c` / visual `c` | comment on the line / the selected lines |
+| diff | `gC` | list the comments |
+| diff | `S` | send the comments as a change request |
+| diff / chat | `gT` / `gL` | continue the Claude Code edit session / show its last output again |
 | chat | `a` | follow-up question |
-| chat | `<CR>` | show the code of the reference under the cursor (on a proposed change: its place in the file) |
-| chat | `ga` / `gr` / `gA` | apply / reject the proposed change under the cursor / apply all pending changes of that answer (a failed one can be applied again) |
+| chat | `<CR>` | open the reference or the tour step under the cursor |
+| chat | `gw` | guided tour of the code the conversation is about |
+| chat | `ga` / `gr` / `gA` | apply / reject the proposed change under the cursor / apply all of that answer |
 | chat | `]]` `[[` | next / previous turn (folds: `za`, `zM`, `zR`) |
 | chat | `T` | continue in the real Claude Code UI |
-| any | `<C-c>` | cancel the running request |
-| any | `<leader>dl` / `<leader>dc` / `<leader>dd` | show / hide the file list / the chat / the diff (`:DifferToggleFiles`, `:DifferToggleChat`, `:DifferToggleDiff`) |
-| any | `<leader>dz` | show the pane under the cursor full screen; again: back to the panes shown before (`:DifferZoom`) |
-| any | `]w` `[w` | next / previous pane; while zoomed, show that pane full screen instead |
+| tour step | `<CR>` / `<BS>` / `q` | next / previous step / end the tour |
 | shown source | `<BS>` `q` | back to the diff |
-| shown source | `a` / visual `a` | ask about the line / the selected lines (the file as it is now, not the diff) |
+| shown source | `a` / visual `a` | ask about the line / the selected lines (the file as it is now) |
+| question box | `<CR>` / `<C-j>` | send / new line |
 
-Mouse: click a file to select it (double click: go to its diff), click a code location or a file in the chat to open it in the centre pane, click `Files` / `Chat` in the centre pane's top bar to show or hide those panes.
+## Commands
 
-Panes: one, two or three. `<leader>dz` zooms the pane you are in to full screen (handy on a narrow terminal); while zoomed, `]w` / `[w` switch which pane fills the screen, and whatever needs another pane takes its place: `a` shows the chat with the question box, `]c` or opening a reference shows the diff. `<leader>dz` again brings back the panes shown before. `:DifferPanes diff chat` (any of `files`, `diff`, `chat`; none: all three) or the toggle keys pick the panes directly. A hidden pane comes back as it was: the diff at the same line, or the source that was shown in its place. Following references automatically (`review.follow_references`) never brings back a hidden diff.
+| Command | Action |
+|---|---|
+| `:Differ` | open the review tab |
+| `:DifferTour [question]` | guided tour from the range or the cursor line |
+| `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` | move through the tour / end it |
+| `:DifferAsk [hunk\|file\|all\|repo]` | ask about the code, the diff or the repository |
+| `:DifferExplain [question]` / `:DifferExplainToggle` / `:DifferExplainClear` | note under the hunk / show or hide notes / clear them |
+| `:DifferComment` / `:DifferComments` / `:DifferCommentsClear` / `:DifferSubmit` | review comments and the change request |
+| `:DifferEdit` / `:DifferTerminalLog` | continue the edit session / show its output |
+| `:DifferTerminal` | continue in the real Claude Code or Codex UI |
+| `:DifferCancel` / `:DifferReset` | cancel the request / forget the conversation |
+| `:DifferFilesView [list\|tree]` | file list view |
+| `:DifferToggleFiles` / `:DifferToggleChat` / `:DifferToggleDiff` | show / hide a pane |
+| `:DifferZoom` / `:DifferPanes [files] [diff] [chat]` | zoom / choose the panes |
+| `:DifferNextHunk` / `:DifferPrevHunk` / `:DifferBack` | navigation |
+| `:DifferRefresh` / `:DifferClose` | refresh / close |
 
-Move between panes with your usual window keys (`<C-w>h/j/k/l`, AstroNvim's `<C-h/j/k/l>`).
-The file list has two views: `list` (one row per file with its directory, the default) and `tree` (files grouped under their directories, directories first; a directory holding only one subdirectory shares its line, as in `src/app/`). `]f` / `[f` follow the order on screen. In the tree, directories can be closed (`▸`, with the number of files they hold at the right edge) and opened again (`▾`); `]f` / `[f` skip the files of a closed directory, and a file that has to be shown (a reference, for example) opens its directories. The view you pick and the closed directories of each repository are kept for the next `:Differ` while Neovim runs; set the starting view with `ui.files_view`.
-
-Outside the diff — any buffer of a file in the repository — `:DifferAsk` asks about the code itself: with a range about those lines, without one about the cursor line, `:DifferAsk file` about the whole file. Map it if you use it often:
-
-```lua
-vim.keymap.set("n", "<leader>da", "<cmd>DifferAsk<cr>", { desc = "Differ: ask about this line" })
-vim.keymap.set("x", "<leader>da", ":DifferAsk<cr>", { desc = "Differ: ask about the selection" })
-```
-
-The code stays on screen: only the chat and its question box open, on the right of the current tab. `<CR>` on a code location in the answer opens it in the code window, `q` hides the chat (the conversation is kept; asking again or `:DifferToggleChat` shows it), `:Differ` opens the full review with the same conversation, and `:DifferClose` ends it.
-
-The buffer's text is sent as it is (unsaved changes included); save it before applying a proposed change to it.
-
-**Guided tour:** `:DifferTour` asks for the flow of the selected lines (or the cursor line) as a tour. The code window jumps from step to step, across files, with the explanation right under the lines (virtual lines: files are never changed). `<CR>` goes to the next step, `<BS>` back and `q` ends it, only in the buffer of the current step; the chat lists all steps, and `<CR>` there jumps to one. `:DifferTour how is the token refreshed?` asks your own question, `gw` in the chat tours the code you have been asking about, and `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` work from anywhere.
-
-`:DifferAsk repo` asks about the repository and its git history ("when and why did this change?"). Claude Code and the `api` provider read the history through four read-only tools that differ provides (log, show, blame, old versions of files), and Codex by running `git` in its read-only sandbox. Turn it off with `ai.history = false` (this removes the tools; Codex can still run `git`).
-
-Commands: `:Differ`, `:DifferFilesView [list|tree]`, `:DifferComment`, `:DifferComments`, `:DifferCommentsClear`, `:DifferSubmit`, `:DifferEdit`, `:DifferTerminalLog`, `:DifferExplain [question]`, `:DifferExplainToggle`, `:DifferExplainClear`, `:DifferAsk [hunk|file|all|repo]`, `:DifferTour [question]`, `:DifferTourNext`, `:DifferTourPrev`, `:DifferTourEnd`, `:DifferCancel`, `:DifferReset`, `:DifferTerminal`, `:DifferBack`, `:DifferToggleChat`, `:DifferToggleFiles`, `:DifferToggleDiff`, `:DifferZoom`, `:DifferPanes [files] [diff] [chat]`, `:DifferRefresh`, `:DifferClose`, `:DifferNextHunk`, `:DifferPrevHunk`.
+See `:help differ` for the details.
 
 ## Configuration
 
-Defaults (see `lua/differ/config.lua`):
+Defaults (see [`lua/differ/config.lua`](lua/differ/config.lua)):
 
 ```lua
 require("differ").setup({
@@ -119,18 +247,26 @@ require("differ").setup({
     exclude = { ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "secrets/**" }, -- never sent to the AI
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
     codex = { cmd = "codex", model = nil, extra_args = {}, timeout_ms = 300000 },
+    mock = { words_per_tick = 3, delay_ms = 0, tool_delay_ms = 0 }, -- response = function(request) ... end
     api = { format = "anthropic", url = nil, model = nil, api_key_env = nil, auth_cmd = nil,
             max_tokens = 16000, effort = "medium", fallbacks = "default", structured = true,
             max_steps = 25, headers = {}, curl = "curl", timeout_ms = 300000 },
   },
   git = { base = nil, include_untracked = true }, -- base nil = HEAD
-  ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true }, -- files_view: "list" | "tree"
+  ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true,
+         icons = { user = "󰌢", ai = "󰚩", tour = "󰆋", note = "󰌵" } },
   review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
-  keys = { ... },                 -- set any key to false to disable it
+  keys = { tour = "gw", tour_next = "<CR>", tour_prev = "<BS>", tour_end = "q", ... },
 })
 ```
 
-## Codex
+## Providers
+
+### Claude Code
+
+The default. Uses the `claude` CLI with your subscription login — no API key. Every request runs with only the `Read`, `Grep` and `Glob` tools (plus differ's read-only git history tools), so the AI can read but never edit.
+
+### Codex
 
 ```lua
 require("differ").setup({ ai = { provider = "codex", codex = { model = nil } } })
@@ -144,9 +280,9 @@ Everything works as with Claude Code, with these differences:
 - MCP servers in your Codex config are still loaded (Codex has no switch to turn them off per run); a call to one aborts the request.
 - Flags were checked against the current Codex CLI (`exec --json`, `--output-schema`, `exec resume`); pass anything your version needs in `ai.codex.extra_args`.
 
-## HTTP APIs
+### HTTP APIs
 
-`ai.provider = "api"` talks to a model over HTTP with `curl`. The model cannot see your files, so differ gives it three read-only tools — `read_file`, `search` (`git grep`) and `list_files`, plus the git history tools with `ai.history` — and runs them itself, inside the repository: paths outside it, inside `.git` or matching `ai.exclude` are refused, and nothing is ever written. Answers, references and proposed changes work as with the CLI providers.
+`ai.provider = "api"` talks to a model over HTTP with `curl`. The model cannot see your files, so differ gives it three read-only tools — `read_file`, `search` (`git grep`) and `list_files`, plus the git history tools with `ai.history` — and runs them itself, inside the repository: paths outside it, inside `.git` or matching `ai.exclude` are refused, and nothing is ever written. Answers, references, tours and proposed changes work as with the CLI providers.
 
 Anthropic (the default format):
 
@@ -173,19 +309,42 @@ ai = { provider = "api", api = { format = "openai", model = "<model>",
        url = "https://openrouter.ai/api/v1/chat/completions", api_key_env = "OPENROUTER_API_KEY" } }
 ```
 
-`structured = true` asks for the answer as JSON in differ's schema (`response_format` json_schema); turn it off for servers that do not support it — a plain-text answer is then shown as it is, without references. The model needs tool calling to read files; without it, it answers from the diff alone.
+`structured = true` asks for the answer as JSON in differ's schema (`response_format` json_schema); turn it off for servers that do not support it — a plain-text answer is then shown as it is, without references or tour steps. The model needs tool calling to read files; without it, it answers from the diff alone.
 
 Differences from the CLI providers: the conversation is kept in Neovim's memory (`:DifferReset` forgets it); answers arrive in one piece; there is no terminal UI, so `T` and the edit session of the change request are not available (send the comments to the chat instead). Keys are taken from the environment or a command and passed to `curl` in a temporary file readable only by you, never on the command line.
+
+### mock
+
+`ai.provider = "mock"` needs no AI: it answers with a canned reply, so you can try the UI offline. Give `ai.mock.response` a function of the request to script the answer (message, references, tour steps and the tools to show first); [`demo/init.lua`](demo/init.lua) does this for the recordings.
 
 ## Safety
 
 - Claude Code: every request passes `--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config`, also on resumed sessions. With `ai.history`, differ's own read-only git history tools are added; they never show files matching `ai.exclude`. The adapter checks the tool list Claude reports and aborts if it contains anything else.
 - Codex: every request runs `codex exec --sandbox read-only -c approval_policy="never"`, also on resumed threads, so commands Codex runs can read but never write. The adapter aborts if Codex still reports a file change or an MCP tool call.
 - Diffs of files matching `ai.exclude` are not sent.
-- Paths returned by the AI are untrusted: they must resolve (symlinks included) to a file inside the repository, otherwise they are refused.
+- Paths returned by the AI — references and tour steps — are untrusted: they must resolve (symlinks included) to a file inside the repository, otherwise they are refused.
 - Anything the AI reads or sees (diff text, files) is treated as data by the system prompt, but the tool restriction — not the prompt — is what keeps it read-only.
 - Proposed changes are untrusted too, and are checked again when you apply them: the file must be inside the repository (symlinks included) and not inside `.git` or matching `ai.exclude`; its buffer must have no unsaved changes; the text to replace must occur exactly once in the file as it is now; a new file is only created where none exists. Anything else is refused and shown in the chat.
-- Questions and the diff you ask about are sent to Anthropic through the Claude Code CLI, or to OpenAI through the Codex CLI; with `api`, to the configured URL, together with the contents of the files the model reads through its tools.
+- Questions and the code you ask about are sent to Anthropic through the Claude Code CLI, or to OpenAI through the Codex CLI; with `api`, to the configured URL, together with the contents of the files the model reads through its tools.
+
+## Demo
+
+The recordings above use [`demo/sample`](demo/sample), a small TypeScript order API (`POST /orders` → stock reservation → payment → order → event). They run differ with the `mock` provider and a scripted answer, so they are reproducible and need no login:
+
+```sh
+demo/setup.sh /tmp/shop-api          # copy the sample to /tmp/shop-api as a git repository
+cd /tmp/shop-api && nvim -u /path/to/differ.nvim/demo/init.lua src/routes/orders.ts
+# then: 12GV36G:DifferTour<CR><CR>  and <CR> / <BS> / q
+```
+
+`DEMO_LANG=ja` switches the scripted answer to Japanese. To record the GIFs again you need [VHS](https://github.com/charmbracelet/vhs), `ttyd`, `ffmpeg` and a Nerd Font:
+
+```sh
+demo/record.sh en    # docs/tour-en.gif and .mp4
+demo/record.sh ja    # docs/tour-ja.gif and .mp4
+```
+
+With a real provider, try the same in the sample: the answers will be the AI's own.
 
 ## Development
 
