@@ -20,6 +20,16 @@ M.INSTRUCTIONS = table.concat({
   "`message` is a summary of the whole flow in 1 to 3 sentences; leave `references` and `edits` empty.",
 }, " ")
 
+--- Added to the prompt of an ordinary question (review.auto_tour): the AI decides.
+M.AUTO = table.concat({
+  "If this question asks for the flow or order of the code (in what order something runs, what happens when ..., how a process works from start to end),",
+  "answer it in `message` as usual and also give a guided tour in `tour`: 3 to 12 steps in the order the code runs.",
+  "The editor jumps to each step and shows its `text` right under the lines: at most 5 short lines of plain text about exactly those lines.",
+  "`file` is relative to the repository root, `line` is the current 1-based line, `end_line` ends a short range. Read the files first and point only at code that exists now.",
+  "Code sent with the question may just be where the cursor was: if the question is about something else, search the repository for it.",
+  "For any other question, and whenever you propose edits, leave `tour` empty.",
+}, " ")
+
 local MAX_STEPS = 30
 local MAX_BELOW = 15 -- the explanation stays near the first line of a long range
 

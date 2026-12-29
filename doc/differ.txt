@@ -43,8 +43,10 @@ COMMANDS                                                *differ-commands*
                         the code, even when there are no changes. Ask for a change there and the
                         AI proposes edits as usual (`ga` / `gA` apply them).
                         See |differ-code|.
-:DifferTour [question] Walk through the code step by step, starting from the
-                        range or the cursor line. See |differ-tour|.
+:DifferTour [repo] [question]
+                        Walk through the code step by step, starting from the
+                        range or the cursor line, or with "repo" anywhere in
+                        the repository. See |differ-tour|.
 :DifferTourNext       Next step (starts the last tour again if it ended).
 :DifferTourPrev       Previous step.
 :DifferTourEnd        End the tour.
@@ -180,6 +182,14 @@ step, `<CR>` goes on, `<BS>` back and `q` ends the tour (`keys.tour_next`,
 jumps there. `gw` in the chat (`keys.tour`) tours the code the conversation is
 about. Asked in the review tab, the tour happens in an ordinary tab page.
 
+`:DifferTour repo {question}` asks about the whole repository, wherever the
+cursor is; no file needs to be open.
+
+An ordinary question (|:DifferAsk|) about the flow or order of the code gets a
+tour too, when the AI judges that it asks for one. Beside the code the tour
+starts by itself; in the review tab the steps wait in the chat. Turn this off
+with `review.auto_tour = false`.
+
 ==============================================================================
 CONFIGURATION                                           *differ-config*
 
@@ -198,7 +208,7 @@ CONFIGURATION                                           *differ-config*
            chat_width = 50, syntax = true, word_diff = true,
            icons = {} }, -- user, ai, tour, note (default: Nerd Font icons)
     review = { auto_refresh = true, refresh_debounce_ms = 300,
-               follow_references = true },
+               follow_references = true, auto_tour = true },
   })
 <
 
