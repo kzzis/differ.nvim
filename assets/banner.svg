@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-label="differ.nvim — read code with AI, step by step">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b0e14"/>
+      <stop offset="1" stop-color="#161b24"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.78" cy="0.45" r="0.55">
+      <stop offset="0" stop-color="#8cf8f7" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#8cf8f7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#eef1f8"/>
+      <stop offset="1" stop-color="#a6dbff"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+  <style>
+    .mono { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace; }
+    .sans { font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+  </style>
+
+  <rect width="1280" height="420" rx="24" fill="url(#bg)"/>
+  <rect width="1280" height="420" rx="24" fill="url(#glow)"/>
+
+  <!-- left: name and tagline -->
+  <g transform="translate(72 0)">
+    <text x="0" y="168" class="mono" font-size="76" font-weight="700" fill="url(#title)">differ<tspan fill="#8cf8f7">.nvim</tspan></text>
+    <text x="2" y="222" class="sans" font-size="30" fill="#e0e2ea">Read code with AI — step by step.</text>
+    <text x="2" y="264" class="sans" font-size="20" fill="#9aa0ab">Guided tours · diff review · answers that point back to the code</text>
+    <g class="mono" font-size="17" transform="translate(2 312)">
+      <rect width="148" height="36" rx="18" fill="#1f2a33" stroke="#2f4552"/>
+      <text x="74" y="24" text-anchor="middle" fill="#8cf8f7">:DifferTour</text>
+      <rect x="160" width="124" height="36" rx="18" fill="#1f2a33" stroke="#2f4552"/>
+      <text x="222" y="24" text-anchor="middle" fill="#b3f6c0">read-only</text>
+      <rect x="296" width="172" height="36" rx="18" fill="#1f2a33" stroke="#2f4552"/>
+      <text x="382" y="24" text-anchor="middle" fill="#fce094">Claude · Codex</text>
+    </g>
+  </g>
+
+  <!-- right: a code window with a tour step -->
+  <g transform="translate(720 54)" filter="url(#shadow)">
+    <rect width="500" height="312" rx="14" fill="#14161b" stroke="#2a2f3a"/>
+    <circle cx="24" cy="22" r="6" fill="#ff6b6b"/>
+    <circle cx="44" cy="22" r="6" fill="#fce094"/>
+    <circle cx="64" cy="22" r="6" fill="#b3f6c0"/>
+    <text x="250" y="27" text-anchor="middle" class="mono" font-size="13" fill="#6b7280">src/routes/orders.ts</text>
+
+    <g class="mono" font-size="15" xml:space="preserve">
+      <text x="18" y="70" fill="#4f5258">12</text>
+      <rect x="44" y="54" width="440" height="66" fill="#8cf8f7" fill-opacity="0.08"/>
+      <text x="52" y="70"><tspan fill="#8cf8f7">export async function</tspan><tspan fill="#a6dbff"> placeOrder</tspan><tspan fill="#e0e2ea">(body) {</tspan></text>
+      <text x="18" y="92" fill="#4f5258">13</text>
+      <text x="52" y="92" fill="#e0e2ea">&#160;&#160;if (!body.items?.length) {</text>
+      <text x="18" y="114" fill="#4f5258">14</text>
+      <text x="52" y="114"><tspan fill="#e0e2ea">&#160;&#160;&#160;&#160;return { status: </tspan><tspan fill="#fce094">400</tspan><tspan fill="#e0e2ea"> };</tspan></text>
+
+      <text x="58" y="144" fill="#8cf8f7">╭─ ◉ 1/7</text>
+      <text x="58" y="166" fill="#4f5258">│</text>
+      <text x="80" y="166" fill="#a6dbff">POST /orders lands here. No items:</text>
+      <text x="58" y="188" fill="#4f5258">│</text>
+      <text x="80" y="188" fill="#a6dbff">400 before anything is touched.</text>
+      <text x="58" y="210" fill="#4f5258">╰─ &lt;CR&gt; next · q end</text>
+
+      <text x="18" y="240" fill="#4f5258">16</text>
+      <text x="52" y="240"><tspan fill="#8cf8f7">&#160;&#160;const</tspan><tspan fill="#e0e2ea"> r = </tspan><tspan fill="#8cf8f7">await</tspan><tspan fill="#e0e2ea"> reserveStock(…);</tspan></text>
+      <text x="18" y="262" fill="#4f5258">17</text>
+      <text x="52" y="262" fill="#e0e2ea">&#160;&#160;if (!r.ok) return 409;</text>
+      <text x="18" y="284" fill="#4f5258">18</text>
+      <text x="52" y="284"><tspan fill="#8cf8f7">&#160;&#160;try</tspan><tspan fill="#e0e2ea"> { chargeCard(…) … }</tspan></text>
+    </g>
+  </g>
+</svg>

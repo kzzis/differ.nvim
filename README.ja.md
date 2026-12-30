@@ -1,31 +1,81 @@
-# differ.nvim
+<div align="center">
 
-[English](README.md) | **日本語**
+<img src="assets/banner.svg" alt="differ.nvim — AI と一緒に、コードを一歩ずつ読む" width="100%">
 
-Neovim の中で、AI と一緒にコードを読むためのプラグインです。Claude・Codex・API 経由の任意のモデルに「このコードはどう動くの？」と聞くと、**コードを順番にたどりながら**、ファイルをまたいで、説明をそのコードのすぐ下に表示してくれます。
+<p>
+<a href="https://github.com/kzzis/differ.nvim/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/kzzis/differ.nvim/test.yml?branch=main&style=flat-square&label=tests" alt="tests"></a>
+<img src="https://img.shields.io/badge/Neovim-0.11%2B-57A143?style=flat-square&logo=neovim&logoColor=white" alt="Neovim 0.11+">
+<img src="https://img.shields.io/badge/Lua-2C2D72?style=flat-square&logo=lua&logoColor=white" alt="Lua">
+<img src="https://img.shields.io/badge/Claude_Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code">
+<img src="https://img.shields.io/badge/Codex-412991?style=flat-square&logo=openai&logoColor=white" alt="Codex">
+<a href="LICENSE"><img src="https://img.shields.io/github/license/kzzis/differ.nvim?style=flat-square" alt="MIT"></a>
+</p>
 
-![コードツアー：関数を選んで質問し、ファイルをまたいで処理の流れを順にたどる](assets/tour-ja.gif)
+**日本語** · [English](README.md)
 
-<sub>デモは[サンプルリポジトリ](demo/sample)上で、台本どおりに答えるモック（`ai.provider = "mock"`）を使って録画しています。詳しくは[デモ](#デモ)を参照。[MP4](assets/tour-ja.mp4)</sub>
+[コードツアー](#コードツアー) · [インストール](#インストール) · [クイックスタート](#クイックスタート) · [機能](#機能) · [設定](#設定) · [プロバイダー](#プロバイダー) · [安全性](#安全性)
 
-## 特徴
+</div>
 
-AI がコードを書く速さに、人が読む速さが追いつかない。differ.nvim は「読む」ためのツールです。
+<br>
 
-- **コードツアー** — 「この処理はどう動く？」と聞くと、答えがコード上の道順として返ってきます。コードウィンドウがステップごとにジャンプし（ファイルをまたいでも OK）、各ステップの説明がその行の真下に表示されます。`<CR>` で次、`<BS>` で戻る、`q` で終了。
-- **AI が書いた変更のレビュー** — 変更ファイル一覧、単語単位の差分とシンタックスハイライト付きの unified diff、AI との会話を横に並べて表示。
-- **答えは必ずコードに戻れる** — 参照はその場で開け、diff は答えに合わせて自動で移動し、本文中の `path:line` もクリックできます。
-- **AI は読むだけ** — AI はファイルを読むことしかできません。提案された変更は差分として表示され、あなたが適用したときだけ differ が書き込みます（例外は、自分で Claude Code に送る修正依頼だけで、こちらも編集のたびに確認されます）。
-- **使う AI を選べる** — Claude Code CLI や Codex CLI（サブスクリプションのログインで動き、API キー不要）、または HTTP 経由の任意のモデル（Anthropic、OpenAI、OpenRouter、Ollama、LM Studio など）。
+<p align="center">
+<b>「これどう動くの？」と聞いて、その答えを自分のコードの上でたどる。</b><br>
+differ.nvim は Claude・Codex・API 経由の任意のモデルと一緒にコードを読み、答えをあるべき場所 ── 説明しているその行のすぐ横 ── に表示します。
+</p>
 
-## 目次
+<p align="center">
+  <img src="assets/tour-ja.gif" alt="コードツアー：関数を選んで質問し、ファイルをまたいで処理の流れを順にたどる" width="100%">
+  <br>
+  <sub>デモは<a href="demo/sample">サンプルリポジトリ</a>上で、台本どおりに答えるモック（<code>ai.provider = "mock"</code>）を使って録画しています ── <a href="#デモ">デモ</a> · <a href="assets/tour-ja.mp4">MP4</a></sub>
+</p>
 
-- [コードツアー](#コードツアー)
-- [必要なもの](#必要なもの) · [インストール](#インストール) · [クイックスタート](#クイックスタート)
-- [機能](#機能)：[diff のレビュー](#diff-のレビュー) · [解説ノート](#なぜこう書いたノート) · [任意のコードについて質問](#任意のコードについて質問) · [変更の提案](#変更の提案) · [レビューコメント](#レビューコメントと修正依頼) · [git 履歴](#git-履歴) · [ペイン](#ペインとレイアウト)
-- [キー](#キー) · [コマンド](#コマンド) · [設定](#設定)
-- [プロバイダー](#プロバイダー)：[Claude Code](#claude-code) · [Codex](#codex) · [HTTP API](#http-api) · [mock](#mock)
-- [安全性](#安全性) · [デモ](#デモ) · [開発](#開発)
+<br>
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### 🧭 コードツアー
+「どう動く？」と聞くと、答えがコード上の道順になる。ファイルをまたいで一歩ずつジャンプし、説明はその行の真下に。
+
+</td>
+<td width="33%" valign="top">
+
+### 🔍 AI が書いた変更をレビュー
+変更ファイル、単語差分とシンタックスハイライト付きの diff、AI との会話を横並びで。
+
+</td>
+<td width="33%" valign="top">
+
+### 📍 答えは必ずコードに戻れる
+参照はその場で開き、diff は答えに追従。本文中の <code>path:line</code> もクリックできる。
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+
+### 🔒 AI は読むだけ
+AI はファイルを読むことしかできない。提案された変更は差分で表示され、適用したときだけ書き込まれる。
+
+</td>
+<td width="33%" valign="top">
+
+### 💬 どんなコードでも質問
+diff だけでなく、任意の行・選択範囲・ファイル、リポジトリ全体とその git 履歴まで。
+
+</td>
+<td width="33%" valign="top">
+
+### 🔌 AI は自由に選べる
+サブスクで動く Claude Code / Codex（API キー不要）、または HTTP 経由の任意のモデル ── Anthropic、OpenAI、OpenRouter、Ollama、LM Studio。
+
+</td>
+</tr>
+</table>
+
+<p align="center"><i>AI がコードを書く速さに、人が読む速さが追いつかない。differ.nvim は「読む」ためのツールです。</i></p>
 
 ## コードツアー
 
@@ -76,12 +126,15 @@ AI が答えている間、チャットには AI が読んだファイルや検�
 
 チャットにはツアー全体が残ります。1〜3 文の要約のあとに全ステップの場所と説明が並び、現在のステップには `▶` が付きます。どのステップについても `a` で追加の質問ができ、会話はそのまま続きます。
 
-### 仕組み
+<details>
+<summary><b>仕組み</b></summary>
 
 - 質問は、選択したコード（またはカーソル行）と「ツアー形式で答えること」という指示と一緒に送られます。ステップは 3〜12 個、コードが実行される順に並び、それぞれ現在のコードの短い範囲を指し、説明は 5 行以内です。
 - AI は読み取り専用のツールでリポジトリを読み、ほかのファイルへの呼び出しも追いかけます。
 - ステップの場所は、ほかの参照と同じく信頼しない前提で扱います。パスは（シンボリックリンクも含めて）リポジトリ内に解決できなければならず、できなければ警告を出してそのステップを拒否します。次のステップへはそのまま進めます。
 - 別の場所で入力している最中に答えが届いた場合、カーソルを奪いません。「The tour is ready: `:DifferTourNext` starts it」と通知されます。
+
+</details>
 
 ## 必要なもの
 
@@ -180,6 +233,9 @@ diff だけではありません。中央のペインに表示したソース（
 
 ## キー
 
+<details>
+<summary>すべてのキー ── バッファローカルで、どれも <code>keys</code> で変更可能</summary>
+
 バッファローカルで、すべて `keys` で変更できます（`false` で無効化）。
 
 | ペイン | キー | 動作 |
@@ -215,7 +271,12 @@ diff だけではありません。中央のペインに表示したソース（
 | 表示中のソース | `a` / ビジュアル `a` | 行／選択した行について質問（diff ではなく現在のファイル） |
 | 質問欄 | `<CR>` / `<C-j>` | 送信／改行 |
 
+</details>
+
 ## コマンド
+
+<details>
+<summary>すべてのコマンド</summary>
 
 | コマンド | 動作 |
 |---|---|
@@ -236,7 +297,12 @@ diff だけではありません。中央のペインに表示したソース（
 
 詳しくは `:help differ` を参照してください。
 
+</details>
+
 ## 設定
+
+<details>
+<summary>既定値</summary>
 
 既定値（[`lua/differ/config.lua`](lua/differ/config.lua) を参照）：
 
@@ -263,13 +329,25 @@ require("differ").setup({
 })
 ```
 
+</details>
+
 ## プロバイダー
+
+| プロバイダー | 設定 | 必要なもの |
+|---|---|---|
+| **Claude Code**（既定） | ── | サブスクでログインした `claude` CLI |
+| **Codex** | `ai.provider = "codex"` | `codex` CLI と `codex login` |
+| **HTTP API** | `ai.provider = "api"` | `curl` と API キー、またはローカルサーバー（Ollama、LM Studio） |
+| **mock** | `ai.provider = "mock"` | なし ── オフラインで UI を試す、デモを台本化する |
 
 ### Claude Code
 
 既定のプロバイダーです。サブスクリプションでログインした `claude` CLI を使うので、API キーは不要です。リクエストは常に `Read`・`Grep`・`Glob` ツール（と differ の読み取り専用の git 履歴ツール）だけで実行されるため、AI は読むことはできても編集はできません。
 
 ### Codex
+
+<details>
+<summary>詳細</summary>
 
 ```lua
 require("differ").setup({ ai = { provider = "codex", codex = { model = nil } } })
@@ -283,7 +361,12 @@ require("differ").setup({ ai = { provider = "codex", codex = { model = nil } } }
 - Codex の設定にある MCP サーバーは読み込まれたままです（実行ごとに無効化する手段がないため）。いずれかが呼ばれるとリクエストは中止されます。
 - フラグは現行の Codex CLI（`exec --json`、`--output-schema`、`exec resume`）で確認済みです。お使いのバージョンで必要なものは `ai.codex.extra_args` で渡してください。
 
+</details>
+
 ### HTTP API
+
+<details>
+<summary>詳細</summary>
 
 `ai.provider = "api"` は `curl` で HTTP 経由でモデルと通信します。モデルからはファイルが見えないため、differ は読み取り専用のツール `read_file`・`search`（`git grep`）・`list_files`（`ai.history` が有効なら git 履歴ツールも）をモデルに渡し、リポジトリ内で自ら実行します。リポジトリ外・`.git` 内・`ai.exclude` に一致するパスは拒否し、書き込みは一切行いません。答え・参照・ツアー・変更の提案は CLI プロバイダーと同じように動きます。
 
@@ -316,11 +399,18 @@ ai = { provider = "api", api = { format = "openai", model = "<model>",
 
 CLI プロバイダーとの違い：会話は Neovim のメモリに保持されます（`:DifferReset` で忘れます）。答えはまとめて届きます。ターミナル UI がないため、`T` と修正依頼の編集セッションは使えません（コメントはチャットに送ってください）。キーは環境変数かコマンドから取得し、コマンドラインには載せず、自分だけが読める一時ファイル経由で `curl` に渡します。
 
+</details>
+
 ### mock
 
 `ai.provider = "mock"` は AI を使わず、決まった返事を返します。オフラインで UI を試すのに使えます。`ai.mock.response` に、リクエストを受け取って答え（本文・参照・ツアーのステップ・先に表示するツール呼び出し）を返す関数を渡せば、答えを台本化できます。録画用の [`demo/init.lua`](demo/init.lua) がその例です。
 
 ## 安全性
+
+AI を読み取り専用にしているのはプロンプトではなく**ツールの制限とサンドボックス**です。AI が返すものは、使う前にすべて検証します。
+
+<details>
+<summary>具体的に何を強制しているか</summary>
 
 - Claude Code：すべてのリクエスト（再開したセッションも含む）に `--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config` を渡します。`ai.history` が有効なら differ 独自の読み取り専用 git 履歴ツールを追加しますが、`ai.exclude` に一致するファイルは決して見せません。アダプターは Claude が報告するツール一覧を確認し、それ以外が含まれていれば中止します。
 - Codex：すべてのリクエスト（再開したスレッドも含む）を `codex exec --sandbox read-only -c approval_policy="never"` で実行するので、Codex が実行するコマンドは読めても書けません。それでもファイル変更や MCP ツールの呼び出しが報告された場合、アダプターは中止します。
@@ -329,6 +419,8 @@ CLI プロバイダーとの違い：会話は Neovim のメモリに保持さ�
 - AI が読んだり見たりするもの（diff の内容やファイル）は、システムプロンプト上ではデータとして扱わせていますが、AI を読み取り専用にしているのはプロンプトではなくツールの制限です。
 - 変更の提案も信頼せず、適用時に改めて確認します。ファイルはリポジトリ内（シンボリックリンクも含む）で `.git` 内でも `ai.exclude` に一致するものでもないこと、そのバッファに未保存の変更がないこと、置き換える文字列が現在のファイル内にちょうど 1 回だけ現れること、新規ファイルは存在しない場所にだけ作成すること。それ以外は拒否してチャットに表示します。
 - 質問と対象のコードは、Claude Code CLI 経由で Anthropic に、Codex CLI 経由で OpenAI に送られます。`api` では、モデルがツールで読んだファイルの内容と一緒に、設定した URL に送られます。
+
+</details>
 
 ## デモ
 
@@ -360,3 +452,7 @@ make test        # plenary.nvim が必要（自動で見つからなければ PL
 ## ライセンス
 
 MIT
+
+---
+
+<p align="center"><sub>differ.nvim がコードを読む助けになったら、⭐ をもらえると他の人にも届きやすくなります。</sub></p>
