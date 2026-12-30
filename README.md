@@ -4,9 +4,9 @@
 
 Read code with AI, inside Neovim. Ask Claude, Codex or any model behind an API how the code works — and let it **walk you through the code step by step**, file by file, with the explanation right under the lines it talks about.
 
-![Guided tour: select a function, ask, and step through the flow across files](docs/tour-en.gif)
+![Guided tour: select a function, ask, and step through the flow across files](assets/tour-en.gif)
 
-<sub>The demo runs on the [sample repository](demo/sample) with a scripted answer (`ai.provider = "mock"`); see [Demo](#demo). [MP4](docs/tour-en.mp4)</sub>
+<sub>The demo runs on the [sample repository](demo/sample) with a scripted answer (`ai.provider = "mock"`); see [Demo](#demo). [MP4](assets/tour-en.mp4)</sub>
 
 ## Why
 
@@ -343,8 +343,8 @@ cd /tmp/shop-api && nvim -u /path/to/differ.nvim/demo/init.lua src/routes/orders
 `DEMO_LANG=ja` switches the scripted answer to Japanese. To record the GIFs again you need [VHS](https://github.com/charmbracelet/vhs), `ttyd`, `ffmpeg` and a Nerd Font:
 
 ```sh
-demo/record.sh en    # docs/tour-en.gif and .mp4
-demo/record.sh ja    # docs/tour-ja.gif and .mp4
+demo/record.sh en    # assets/tour-en.gif and .mp4
+demo/record.sh ja    # assets/tour-ja.gif and .mp4
 ```
 
 With a real provider, try the same in the sample: the answers will be the AI's own.
