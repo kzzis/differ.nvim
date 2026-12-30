@@ -4,9 +4,9 @@
 
 Neovim の中で、AI と一緒にコードを読むためのプラグインです。Claude・Codex・API 経由の任意のモデルに「このコードはどう動くの？」と聞くと、**コードを順番にたどりながら**、ファイルをまたいで、説明をそのコードのすぐ下に表示してくれます。
 
-![コードツアー：関数を選んで質問し、ファイルをまたいで処理の流れを順にたどる](docs/tour-ja.gif)
+![コードツアー：関数を選んで質問し、ファイルをまたいで処理の流れを順にたどる](assets/tour-ja.gif)
 
-<sub>デモは[サンプルリポジトリ](demo/sample)上で、台本どおりに答えるモック（`ai.provider = "mock"`）を使って録画しています。詳しくは[デモ](#デモ)を参照。[MP4](docs/tour-ja.mp4)</sub>
+<sub>デモは[サンプルリポジトリ](demo/sample)上で、台本どおりに答えるモック（`ai.provider = "mock"`）を使って録画しています。詳しくは[デモ](#デモ)を参照。[MP4](assets/tour-ja.mp4)</sub>
 
 ## 特徴
 
@@ -343,8 +343,8 @@ cd /tmp/shop-api && DEMO_LANG=ja nvim -u /path/to/differ.nvim/demo/init.lua src/
 `DEMO_LANG=ja` で台本の答えが日本語になります（指定しなければ英語）。GIF を録り直すには [VHS](https://github.com/charmbracelet/vhs)・`ttyd`・`ffmpeg`・Nerd Font（日本語版は Noto Sans CJK などの CJK フォントも）が必要です。
 
 ```sh
-demo/record.sh ja    # docs/tour-ja.gif と .mp4
-demo/record.sh en    # docs/tour-en.gif と .mp4
+demo/record.sh ja    # assets/tour-ja.gif と .mp4
+demo/record.sh en    # assets/tour-en.gif と .mp4
 ```
 
 本物のプロバイダーでサンプルを試せば、AI 自身の答えでツアーが見られます。
