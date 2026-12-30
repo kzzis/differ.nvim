@@ -1,31 +1,81 @@
-# differ.nvim
+<div align="center">
 
-**English** | [日本語](README.ja.md)
+<img src="assets/banner.svg" alt="differ.nvim — read code with AI, step by step" width="100%">
 
-Read code with AI, inside Neovim. Ask Claude, Codex or any model behind an API how the code works — and let it **walk you through the code step by step**, file by file, with the explanation right under the lines it talks about.
+<p>
+<a href="https://github.com/kzzis/differ.nvim/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/kzzis/differ.nvim/test.yml?branch=main&style=flat-square&label=tests" alt="tests"></a>
+<img src="https://img.shields.io/badge/Neovim-0.11%2B-57A143?style=flat-square&logo=neovim&logoColor=white" alt="Neovim 0.11+">
+<img src="https://img.shields.io/badge/Lua-2C2D72?style=flat-square&logo=lua&logoColor=white" alt="Lua">
+<img src="https://img.shields.io/badge/Claude_Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code">
+<img src="https://img.shields.io/badge/Codex-412991?style=flat-square&logo=openai&logoColor=white" alt="Codex">
+<a href="LICENSE"><img src="https://img.shields.io/github/license/kzzis/differ.nvim?style=flat-square" alt="MIT"></a>
+</p>
 
-![Guided tour: select a function, ask, and step through the flow across files](assets/tour-en.gif)
+**English** · [日本語](README.ja.md)
 
-<sub>The demo runs on the [sample repository](demo/sample) with a scripted answer (`ai.provider = "mock"`); see [Demo](#demo). [MP4](assets/tour-en.mp4)</sub>
+[Guided tours](#guided-tours) · [Install](#install) · [Quick start](#quick-start) · [Features](#features) · [Configuration](#configuration) · [Providers](#providers) · [Safety](#safety)
 
-## Why
+</div>
 
-AI writes code faster than we can read it. differ.nvim is built for the reading part:
+<br>
 
-- **Guided tours** — ask "how does this work?" and the answer is a path through the code. The code window jumps from step to step, across files, and each explanation sits under its lines. `<CR>` next, `<BS>` back, `q` done.
-- **Review AI-written changes** — the changed files, a unified diff with word diff and syntax colours, and a conversation with the AI side by side.
-- **Every answer points back to the code** — references open in place, the diff follows the answer, and `path:line` in the text is clickable.
-- **Read-only by design** — the AI can only read. Changes it proposes are shown as diffs and written by differ only when you apply them. (The one exception is a change request you send to Claude Code yourself, which asks before every edit.)
-- **Your subscription, your choice** — the Claude Code CLI or the Codex CLI (no API key), or any model over HTTP (Anthropic, OpenAI, OpenRouter, Ollama, LM Studio, ...).
+<p align="center">
+<b>Ask “how does this work?” — then walk through the answer in your own code.</b><br>
+differ.nvim reads code with Claude, Codex or any model behind an API, and shows every answer where it belongs: next to the lines it talks about.
+</p>
 
-## Contents
+<p align="center">
+  <img src="assets/tour-en.gif" alt="Guided tour: select a function, ask, and step through the flow across files" width="100%">
+  <br>
+  <sub>The demo runs on the <a href="demo/sample">sample repository</a> with a scripted answer (<code>ai.provider = "mock"</code>) — see <a href="#demo">Demo</a> · <a href="assets/tour-en.mp4">MP4</a></sub>
+</p>
 
-- [Guided tours](#guided-tours)
-- [Requirements](#requirements) · [Install](#install) · [Quick start](#quick-start)
-- [Features](#features): [review the diff](#review-the-diff) · [notes](#why-was-it-written-this-way-notes) · [ask about any code](#ask-about-any-code) · [proposed changes](#proposed-changes) · [review comments](#review-comments-and-change-requests) · [git history](#git-history) · [panes](#panes-and-layout)
-- [Keys](#keys) · [Commands](#commands) · [Configuration](#configuration)
-- [Providers](#providers): [Claude Code](#claude-code) · [Codex](#codex) · [HTTP APIs](#http-apis) · [mock](#mock)
-- [Safety](#safety) · [Demo](#demo) · [Development](#development)
+<br>
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### 🧭 Guided tours
+Ask how it works and get a path through the code. The window jumps step by step, across files, with each explanation under its lines.
+
+</td>
+<td width="33%" valign="top">
+
+### 🔍 Review AI-written changes
+Changed files, a unified diff with word diff and syntax colours, and the conversation — side by side.
+
+</td>
+<td width="33%" valign="top">
+
+### 📍 Answers point back to the code
+References open in place, the diff follows the answer, and <code>path:line</code> in the text is clickable.
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+
+### 🔒 Read-only by design
+The AI can only read. Proposed changes are diffs that differ writes only when you apply them.
+
+</td>
+<td width="33%" valign="top">
+
+### 💬 Ask about any code
+Not just the diff: any line, selection, file or the whole repository and its git history.
+
+</td>
+<td width="33%" valign="top">
+
+### 🔌 Bring your own AI
+Claude Code or Codex with your subscription (no API key), or any model over HTTP — Anthropic, OpenAI, OpenRouter, Ollama, LM Studio.
+
+</td>
+</tr>
+</table>
+
+<p align="center"><i>AI writes code faster than we can read it. differ.nvim is built for the reading part.</i></p>
 
 ## Guided tours
 
@@ -76,12 +126,15 @@ The step keys exist **only in the buffer of the current step and only while the 
 
 The chat keeps the whole tour: a one-to-three sentence summary, then every step with its location and explanation, the current one marked `▶`. Ask a follow-up (`a`) about any step — the conversation goes on as usual.
 
-### How it works
+<details>
+<summary><b>How it works</b></summary>
 
 - The question is sent with the selected code (or the cursor line) and an instruction to answer as a tour: 3 to 12 steps in the order the code runs, each pointing at a short range of current lines, with at most five lines of text.
 - The AI reads the repository with its read-only tools and follows calls into other files.
 - Steps are untrusted like any reference: a path must resolve inside the repository (symlinks included), or the step is refused with a warning and you can go on to the next one.
 - If the answer arrives while you are typing elsewhere, differ does not steal the cursor: "The tour is ready: `:DifferTourNext` starts it".
+
+</details>
 
 ## Requirements
 
@@ -180,6 +233,9 @@ Only the Claude Code option edits anything.
 
 ## Keys
 
+<details>
+<summary>All keys — buffer-local, every one configurable in <code>keys</code></summary>
+
 Buffer-local, all configurable in `keys` (set one to `false` to disable it).
 
 | Pane | Key | Action |
@@ -215,7 +271,12 @@ Buffer-local, all configurable in `keys` (set one to `false` to disable it).
 | shown source | `a` / visual `a` | ask about the line / the selected lines (the file as it is now) |
 | question box | `<CR>` / `<C-j>` | send / new line |
 
+</details>
+
 ## Commands
+
+<details>
+<summary>All commands</summary>
 
 | Command | Action |
 |---|---|
@@ -236,7 +297,12 @@ Buffer-local, all configurable in `keys` (set one to `false` to disable it).
 
 See `:help differ` for the details.
 
+</details>
+
 ## Configuration
+
+<details>
+<summary>Defaults</summary>
 
 Defaults (see [`lua/differ/config.lua`](lua/differ/config.lua)):
 
@@ -263,13 +329,25 @@ require("differ").setup({
 })
 ```
 
+</details>
+
 ## Providers
+
+| Provider | Set | Needs |
+|---|---|---|
+| **Claude Code** (default) | — | `claude` CLI, logged in with your subscription |
+| **Codex** | `ai.provider = "codex"` | `codex` CLI, `codex login` |
+| **HTTP API** | `ai.provider = "api"` | `curl` + an API key, or a local server (Ollama, LM Studio) |
+| **mock** | `ai.provider = "mock"` | nothing — try the UI offline, or script a demo |
 
 ### Claude Code
 
 The default. Uses the `claude` CLI with your subscription login — no API key. Every request runs with only the `Read`, `Grep` and `Glob` tools (plus differ's read-only git history tools), so the AI can read but never edit.
 
 ### Codex
+
+<details>
+<summary>Details</summary>
 
 ```lua
 require("differ").setup({ ai = { provider = "codex", codex = { model = nil } } })
@@ -283,7 +361,12 @@ Everything works as with Claude Code, with these differences:
 - MCP servers in your Codex config are still loaded (Codex has no switch to turn them off per run); a call to one aborts the request.
 - Flags were checked against the current Codex CLI (`exec --json`, `--output-schema`, `exec resume`); pass anything your version needs in `ai.codex.extra_args`.
 
+</details>
+
 ### HTTP APIs
+
+<details>
+<summary>Details</summary>
 
 `ai.provider = "api"` talks to a model over HTTP with `curl`. The model cannot see your files, so differ gives it three read-only tools — `read_file`, `search` (`git grep`) and `list_files`, plus the git history tools with `ai.history` — and runs them itself, inside the repository: paths outside it, inside `.git` or matching `ai.exclude` are refused, and nothing is ever written. Answers, references, tours and proposed changes work as with the CLI providers.
 
@@ -316,11 +399,18 @@ ai = { provider = "api", api = { format = "openai", model = "<model>",
 
 Differences from the CLI providers: the conversation is kept in Neovim's memory (`:DifferReset` forgets it); answers arrive in one piece; there is no terminal UI, so `T` and the edit session of the change request are not available (send the comments to the chat instead). Keys are taken from the environment or a command and passed to `curl` in a temporary file readable only by you, never on the command line.
 
+</details>
+
 ### mock
 
 `ai.provider = "mock"` needs no AI: it answers with a canned reply, so you can try the UI offline. Give `ai.mock.response` a function of the request to script the answer (message, references, tour steps and the tools to show first); [`demo/init.lua`](demo/init.lua) does this for the recordings.
 
 ## Safety
+
+The AI is kept read-only by **tool restrictions and sandboxes**, not by the prompt, and everything it returns is checked before it is used.
+
+<details>
+<summary>What exactly is enforced</summary>
 
 - Claude Code: every request passes `--tools Read,Grep,Glob --permission-mode dontAsk --strict-mcp-config`, also on resumed sessions. With `ai.history`, differ's own read-only git history tools are added; they never show files matching `ai.exclude`. The adapter checks the tool list Claude reports and aborts if it contains anything else.
 - Codex: every request runs `codex exec --sandbox read-only -c approval_policy="never"`, also on resumed threads, so commands Codex runs can read but never write. The adapter aborts if Codex still reports a file change or an MCP tool call.
@@ -329,6 +419,8 @@ Differences from the CLI providers: the conversation is kept in Neovim's memory 
 - Anything the AI reads or sees (diff text, files) is treated as data by the system prompt, but the tool restriction — not the prompt — is what keeps it read-only.
 - Proposed changes are untrusted too, and are checked again when you apply them: the file must be inside the repository (symlinks included) and not inside `.git` or matching `ai.exclude`; its buffer must have no unsaved changes; the text to replace must occur exactly once in the file as it is now; a new file is only created where none exists. Anything else is refused and shown in the chat.
 - Questions and the code you ask about are sent to Anthropic through the Claude Code CLI, or to OpenAI through the Codex CLI; with `api`, to the configured URL, together with the contents of the files the model reads through its tools.
+
+</details>
 
 ## Demo
 
@@ -360,3 +452,7 @@ Tests use fake `claude`, `codex` and `curl` scripts and the mock adapter, so the
 ## License
 
 MIT
+
+---
+
+<p align="center"><sub>If differ.nvim helps you read code, a ⭐ helps others find it.</sub></p>
