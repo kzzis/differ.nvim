@@ -48,6 +48,8 @@ A tour is an answer given as ordered steps through the code: "the request lands 
 |---|---|
 | Any buffer of a file in the repository | Select the lines and run `:'<,'>DifferTour` (or `:DifferTour` for the cursor line). The question box opens; type your question, or press `<CR>` to send the default one (it is in Japanese, so the answer will be too — type your own for English). |
 | With your own question | `:DifferTour how is the token refreshed?` asks it right away. |
+| The whole repository | `:DifferTour repo in what order are mails sent?` asks about the whole repository, wherever the cursor is. Where no file is open, `:DifferTour` (and `:DifferAsk`) are about the repository anyway. |
+| An ordinary question | Ask about the flow or order of the code with `:DifferAsk` or `a` ("in what order are mails sent?") and the answer is a tour when the AI judges that the question asks for one. Beside the code it starts by itself; in the review tab the steps wait in the chat. `review.auto_tour = false` keeps tours to `:DifferTour`. |
 | The chat | `gw` tours the code the conversation is about — ask first, then say "show me". |
 | The review tab (`:Differ`) | Select lines in the diff or the shown source and run `:DifferTour`; the tour opens in an ordinary tab page so the code has the whole screen. |
 
@@ -166,7 +168,7 @@ Only the Claude Code option edits anything.
 
 ### Git history
 
-`:DifferAsk repo` asks about the repository and its history ("when and why did this change?"). Claude Code and the HTTP provider read the history through four read-only tools that differ provides (log, show, blame, old versions of files); Codex runs `git` in its read-only sandbox. Turn it off with `ai.history = false` (this removes the tools; Codex can still run `git`).
+`:DifferAsk repo` asks about the repository and its history ("when and why did this change?"); so does `:DifferAsk` where no file is open. Claude Code and the HTTP provider read the history through four read-only tools that differ provides (log, show, blame, old versions of files); Codex runs `git` in its read-only sandbox. Turn it off with `ai.history = false` (this removes the tools; Codex can still run `git`).
 
 ### Panes and layout
 
@@ -218,7 +220,7 @@ Buffer-local, all configurable in `keys` (set one to `false` to disable it).
 | Command | Action |
 |---|---|
 | `:Differ` | open the review tab |
-| `:DifferTour [question]` | guided tour from the range or the cursor line |
+| `:DifferTour [repo] [question]` | guided tour from the range or the cursor line, or with `repo` of the whole repository |
 | `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` | move through the tour / end it |
 | `:DifferAsk [hunk\|file\|all\|repo]` | ask about the code, the diff or the repository |
 | `:DifferExplain [question]` / `:DifferExplainToggle` / `:DifferExplainClear` | note under the hunk / show or hide notes / clear them |
@@ -255,7 +257,8 @@ require("differ").setup({
   git = { base = nil, include_untracked = true }, -- base nil = HEAD
   ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true,
          icons = { user = "󰌢", ai = "󰚩", tour = "󰆋", note = "󰌵" } },
-  review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
+  review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true,
+             auto_tour = true }, -- a question about the flow of the code gets a tour too
   keys = { tour = "gw", tour_next = "<CR>", tour_prev = "<BS>", tour_end = "q", ... },
 })
 ```

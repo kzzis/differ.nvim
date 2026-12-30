@@ -48,6 +48,8 @@ AI がコードを書く速さに、人が読む速さが追いつかない。di
 |---|---|
 | リポジトリ内のファイルを開いた任意のバッファ | 行を選択して `:'<,'>DifferTour`（カーソル行からなら `:DifferTour`）。質問欄が開くので、`<CR>` を押せば既定の質問「この処理の流れを、順番にコードをたどりながら説明して」が送られます。自分で質問を書いても構いません。 |
 | 質問をその場で指定 | `:DifferTour トークンはどうやって更新される？` ですぐに送信。 |
+| リポジトリ全体 | `:DifferTour repo メールはどの順番で送られる？` で、カーソルの位置に関係なくリポジトリ全体について質問。ファイルを開いていなければ、`:DifferTour`（と `:DifferAsk`）はそもそもリポジトリについての質問になります。 |
+| ふつうの質問 | `:DifferAsk` や `a` でコードの流れや順番を聞くと（「メールはどの順番で送られる？」）、AI がツアー向きの質問だと判断したときは答えがツアーになります。コードの横ではそのまま始まり、レビュータブではステップがチャットで待機します。`:DifferTour` のときだけにしたいなら `review.auto_tour = false`。 |
 | チャット | `gw` で、それまでの会話で話題にしていたコードをツアー。先に質問してから「見せて」という使い方ができます。 |
 | レビュータブ（`:Differ`） | diff や表示中のソースで行を選んで `:DifferTour`。ツアーは通常のタブページで開くので、コードを画面いっぱいに使えます。 |
 
@@ -166,7 +168,7 @@ diff だけではありません。中央のペインに表示したソース（
 
 ### git 履歴
 
-`:DifferAsk repo` でリポジトリとその履歴について質問できます（「この変更はいつ、なぜ入った？」）。Claude Code と HTTP プロバイダーは differ が提供する 4 つの読み取り専用ツール（log、show、blame、ファイルの過去のバージョン）で履歴を読み、Codex は読み取り専用サンドボックスで `git` を実行します。`ai.history = false` で無効化できます（ツールがなくなります。Codex は引き続き `git` を実行できます）。
+`:DifferAsk repo` でリポジトリとその履歴について質問できます（「この変更はいつ、なぜ入った？」）。ファイルを開いていないときの `:DifferAsk` も同じです。Claude Code と HTTP プロバイダーは differ が提供する 4 つの読み取り専用ツール（log、show、blame、ファイルの過去のバージョン）で履歴を読み、Codex は読み取り専用サンドボックスで `git` を実行します。`ai.history = false` で無効化できます（ツールがなくなります。Codex は引き続き `git` を実行できます）。
 
 ### ペインとレイアウト
 
@@ -218,7 +220,7 @@ diff だけではありません。中央のペインに表示したソース（
 | コマンド | 動作 |
 |---|---|
 | `:Differ` | レビュータブを開く |
-| `:DifferTour [質問]` | 範囲またはカーソル行からコードツアー |
+| `:DifferTour [repo] [質問]` | 範囲またはカーソル行から（`repo` ならリポジトリ全体の）コードツアー |
 | `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` | ツアーを進める・戻る／終了 |
 | `:DifferAsk [hunk\|file\|all\|repo]` | コード・diff・リポジトリについて質問 |
 | `:DifferExplain [質問]` / `:DifferExplainToggle` / `:DifferExplainClear` | ハンクの下にノート／ノートの表示切替／削除 |
@@ -255,7 +257,8 @@ require("differ").setup({
   git = { base = nil, include_untracked = true }, -- base が nil なら HEAD
   ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true,
          icons = { user = "󰌢", ai = "󰚩", tour = "󰆋", note = "󰌵" } },
-  review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
+  review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true,
+             auto_tour = true }, -- コードの流れを聞く質問にもツアーで答える
   keys = { tour = "gw", tour_next = "<CR>", tour_prev = "<BS>", tour_end = "q", ... },
 })
 ```

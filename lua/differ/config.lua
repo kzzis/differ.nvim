@@ -2,7 +2,7 @@
 ---@field ai { provider: string, read_only: boolean, history: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, mock: DifferMockOptions?, api: DifferApiOptions }
 ---@field git { base: string?, include_untracked: boolean }
 ---@field ui { layout: string, files_width: integer, files_view: "list"|"tree", chat_width: integer, syntax: boolean, word_diff: boolean, icons: table<string, string> }
----@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean }
+---@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean, auto_tour: boolean }
 ---@field keys table<string, string|false> buffer-local keymaps of the review UI (false disables)
 
 local M = {}
@@ -48,7 +48,8 @@ M.defaults = {
       note = "󰌵", -- nf-md-lightbulb
     },
   },
-  review = { persist = false, auto_refresh = true, refresh_debounce_ms = 300, follow_references = true },
+  -- auto_tour: a question about the flow or order of the code gets a guided tour too (:DifferTour always does)
+  review = { persist = false, auto_refresh = true, refresh_debounce_ms = 300, follow_references = true, auto_tour = true },
   -- Buffer-local keys. Pane movement is left to Vim (<C-w>...) and your own window mappings.
   keys = {
     open = "<CR>", -- file list: focus the diff (tree view, on a directory: open / close it) / diff: jump to source

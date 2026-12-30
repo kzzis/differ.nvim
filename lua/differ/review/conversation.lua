@@ -17,7 +17,7 @@ local M = {}
 ---@field snips table<integer, { first: integer, text: string[], hit_from: integer, hit_to: integer, lang: string? }>? code shown under each reference
 ---@field sig string? signature of the changes when the answer arrived
 ---@field edits DifferEdit[]? changes the AI proposed (applied only when the user says so)
----@field wants_tour boolean? the question asked for a guided tour
+---@field wants_tour boolean|"auto"|nil the question asked for a guided tour ("auto": the AI may give one)
 ---@field tour DifferTourStep[]? its steps
 ---@field tour_at integer? the step shown now
 
@@ -40,7 +40,7 @@ function M.new(adapter, on_change)
   return setmetatable({ adapter = adapter, entries = {}, busy = false, on_change = on_change or function() end }, C)
 end
 
----@param args { question: string, prompt: string, label: string?, meta: table?, tour: boolean? }
+---@param args { question: string, prompt: string, label: string?, meta: table?, tour: boolean|"auto"|nil }
 ---@return boolean started
 function C:ask(args)
   if self.busy then
@@ -85,6 +85,9 @@ function C:ask(args)
         local proposed = edits.normalize(resp.edits)
         ai.edits = #proposed > 0 and proposed or nil
         local steps = ai.wants_tour and tour.normalize(resp.tour) or {}
+        if ai.wants_tour == "auto" and (#steps < 2 or ai.edits) then
+          steps = {} -- a single place is a reference, and proposed edits come first
+        end
         ai.tour = #steps > 0 and steps or nil
         if self.on_done then
           pcall(self.on_done, ai)
