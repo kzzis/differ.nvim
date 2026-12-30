@@ -50,6 +50,35 @@ describe("conversation with the mock adapter", function()
     assert.are.same({ { id = "mock1", name = "Read", path = "/r/a.lua" }, { id = "mock2", name = "Grep", pattern = "x" } }, conv.entries[2].tools)
   end)
 
+  it("plays the tools of a scripted answer one after another, then the answer", function()
+    local adapter = mock.new({
+      tool_delay_ms = 10,
+      response = function()
+        return { message = "done", references = {}, tools = { { name = "Read", path = "/r/a.lua" }, { name = "Grep", pattern = "x" } } }
+      end,
+    })
+    local order = {}
+    adapter:send({ question = "q", prompt = "p" }, {
+      on_status = function(text)
+        order[#order + 1] = text
+      end,
+      on_tool = function(t)
+        order[#order + 1] = t.name
+      end,
+      on_chunk = function(text)
+        order[#order + 1] = "chunk " .. text
+      end,
+      on_complete = function()
+        order[#order + 1] = "complete"
+      end,
+      on_error = function() end,
+    })
+    wait(function()
+      return order[#order] == "complete"
+    end)
+    assert.are.same({ "Thinking", "Reading a.lua", "Read", "Grep", "chunk done", "complete" }, order)
+  end)
+
   it("survives an on_done hook that fails", function()
     local conv = conversation.new(mock.new())
     conv.on_done = function()

@@ -639,6 +639,19 @@ function M.find_turn(turns, lnum, dir)
   end
 end
 
+--- Whether any line holds CJK text (U+3000-U+9FFF: punctuation, kana, ideographs), which has no
+--- spaces between words.
+---@param lines string[]
+---@return boolean
+function M.has_cjk(lines)
+  for _, l in ipairs(lines) do
+    if l:find("[\227-\233][\128-\191][\128-\191]") then
+      return true
+    end
+  end
+  return false
+end
+
 --- Write the conversation into the chat buffer. Follows the end of the text when the cursor
 --- is already there or a new message was added; otherwise leaves the view alone.
 ---@param buf integer
@@ -682,6 +695,9 @@ function M.apply(buf, win, conv, keys)
   end
   if valid then
     vim.wo[win].winbar = M.winbar(conv, keys)
+    -- 'linebreak' only breaks at ASCII characters: Japanese or Chinese text would be cut at the few
+    -- spaces and dots it contains, so wrap such a conversation at the window edge instead
+    vim.wo[win].linebreak = not M.has_cjk(r.lines)
     if follow and #conv.entries > 0 then
       pcall(vim.api.nvim_win_set_cursor, win, { #r.lines, 0 })
     end

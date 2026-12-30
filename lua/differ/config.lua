@@ -1,5 +1,5 @@
 ---@class DifferConfig
----@field ai { provider: string, read_only: boolean, history: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, api: DifferApiOptions }
+---@field ai { provider: string, read_only: boolean, history: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, mock: DifferMockOptions?, api: DifferApiOptions }
 ---@field git { base: string?, include_untracked: boolean }
 ---@field ui { layout: string, files_width: integer, files_view: "list"|"tree", chat_width: integer, syntax: boolean, word_diff: boolean, icons: table<string, string> }
 ---@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean, auto_tour: boolean }
@@ -18,6 +18,8 @@ M.defaults = {
     exclude = { ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "*.keystore", "secrets/**" },
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
     codex = { cmd = "codex", model = nil, extra_args = {}, timeout_ms = 300000 },
+    -- provider "mock": no AI at all, for trying the UI offline and for demos (see DifferMockOptions)
+    mock = { words_per_tick = 3, delay_ms = 0, tool_delay_ms = 0 },
     -- HTTP API: the Anthropic Messages API, or an OpenAI-compatible chat completions API
     api = {
       format = "anthropic", -- "anthropic" | "openai" (OpenAI, OpenRouter, Ollama, LM Studio, ...)
