@@ -242,6 +242,10 @@ diff だけではありません。中央のペインに表示したソース（
 
 何かを編集するのは Claude Code を選んだときだけです。
 
+### lazygit でコミット
+
+レビューして、AI の提案を適用して、そのままコミット ── Neovim を離れずに済みます。`:Differ lazygit`（differ のペインでは `<leader>dg`）で、レビュー中のリポジトリ（なければ今のファイルのリポジトリ）を対象に [lazygit](https://github.com/jesseduffield/lazygit) をフロートウィンドウで開きます。そこでステージ・コミット・stash・破棄などを行い、lazygit を終了すると、differ が変更を読み直し、変わったファイルのバッファも再読み込みします。引数は lazygit に渡されます（`:Differ lazygit log`）。コマンドとウィンドウの大きさは `lazygit = { cmd, width, height, border }` で設定できます。
+
 ### git 履歴
 
 `:Differ ask repo` でリポジトリとその履歴について質問できます（「この変更はいつ、なぜ入った？」）。ファイルを開いていないときの `:Differ ask` も同じです。Claude Code と HTTP プロバイダーは differ が提供する 4 つの読み取り専用ツール（log、show、blame、ファイルの過去のバージョン）で履歴を読み、Codex は読み取り専用サンドボックスで `git` を実行します。`ai.history = false` で無効化できます（ツールがなくなります。Codex は引き続き `git` を実行できます）。
@@ -269,6 +273,7 @@ diff だけではありません。中央のペインに表示したソース（
 | すべて | `q` | 閉じる |
 | すべて | `<C-c>` | 実行中のリクエストをキャンセル |
 | すべて | `<leader>dl` / `<leader>dc` / `<leader>dd` | ファイル一覧／チャット／diff を表示・非表示 |
+| すべて | `<leader>dg` | lazygit を開く |
 | すべて | `<leader>dz` | カーソルのあるペインを全画面に。もう一度で元に戻す |
 | すべて | `]w` `[w` | 次／前のペイン（ズーム中はそのペインを全画面に） |
 | ファイル一覧 | `<CR>` | diff へフォーカス（ツリー表示のディレクトリ上では開閉） |
@@ -324,6 +329,8 @@ diff だけではありません。中央のペインに表示したソース（
 | **画面** | |
 | `:Differ chat` / `:Differ files` / `:Differ diff` | ペインの表示・非表示（`:Differ files list\|tree` でファイル一覧の表示形式） |
 | `:Differ panes [files] [diff] [chat]` / `:Differ zoom` | 表示するペインを選ぶ／1 つを全画面に |
+| **Git** | |
+| `:Differ lazygit [引数]` | リポジトリで lazygit をフロート表示。終了するとレビューを読み直す |
 | `:Differ refresh` / `:Differ close` | git から再読み込み／閉じる |
 
 以前の `:Differ ask`・`:Differ tour`・`:Differ chat` なども引き続き使えます。詳しくは `:help differ` を参照してください。
@@ -349,6 +356,7 @@ require("differ").setup({
             max_tokens = 16000, effort = "medium", fallbacks = "default", structured = true,
             max_steps = 25, headers = {}, curl = "curl", timeout_ms = 300000 },
   },
+  lazygit = { cmd = "lazygit", width = 0.9, height = 0.9, border = "rounded" }, -- :Differ lazygit
   git = { base = nil, include_untracked = true }, -- base が nil なら HEAD
   ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true,
          icons = { user = "󰌢", ai = "󰚩", tour = "󰆋", note = "󰌵" } },

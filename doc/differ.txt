@@ -42,6 +42,11 @@ selection) works where it makes sense.
 :Differ panes [files] [diff] [chat]
                                 Show exactly these panes.
 :Differ zoom                    The pane under the cursor full screen.
+:Differ lazygit [args]          lazygit in a floating window, in the
+                                repository; the review is read again when
+                                it exits (`<leader>dg` in differ's panes,
+                                `keys.lazygit`; `lazygit = { cmd, width,
+                                height, border }`).
 :Differ refresh                 Reload the changes.
 :Differ close                   Close differ.
 :Differ help                    List the subcommands.

@@ -242,6 +242,10 @@ differ writes the file itself, the diff pane refreshes, and the next question te
 
 Only the Claude Code option edits anything.
 
+### Commit with lazygit
+
+Review, apply what the AI proposed, then commit — without leaving Neovim. `:Differ lazygit` (`<leader>dg` in differ's panes) opens [lazygit](https://github.com/jesseduffield/lazygit) in a floating window, in the repository under review (or the one around the current file). Stage, commit, stash or discard there; when lazygit exits, differ reads the changes again and reloads the buffers of files that changed. Arguments go to lazygit (`:Differ lazygit log`). Set the command and the window size in `lazygit = { cmd, width, height, border }`.
+
 ### Git history
 
 `:Differ ask repo` asks about the repository and its history ("when and why did this change?"); so does `:Differ ask` where no file is open. Claude Code and the HTTP provider read the history through four read-only tools that differ provides (log, show, blame, old versions of files); Codex runs `git` in its read-only sandbox. Turn it off with `ai.history = false` (this removes the tools; Codex can still run `git`).
@@ -269,6 +273,7 @@ Buffer-local, all configurable in `keys` (set one to `false` to disable it).
 | any | `q` | close |
 | any | `<C-c>` | cancel the running request |
 | any | `<leader>dl` / `<leader>dc` / `<leader>dd` | show / hide the file list / the chat / the diff |
+| any | `<leader>dg` | open lazygit |
 | any | `<leader>dz` | zoom the pane under the cursor; again: back to the panes shown before |
 | any | `]w` `[w` | next / previous pane (while zoomed: show that pane full screen) |
 | files | `<CR>` | focus the diff (tree view, on a directory: open / close it) |
@@ -324,6 +329,8 @@ Everything is one command, `:Differ`, with a subcommand. `<Tab>` completes the s
 | **Screen** | |
 | `:Differ chat` / `:Differ files` / `:Differ diff` | show or hide a pane (`:Differ files list\|tree` picks the file list's view) |
 | `:Differ panes [files] [diff] [chat]` / `:Differ zoom` | choose the panes / one pane full screen |
+| **Git** | |
+| `:Differ lazygit [args]` | lazygit in a floating window, in the repository; the review is read again when it exits |
 | `:Differ refresh` / `:Differ close` | reload from git / close |
 
 The older `:Differ ask`, `:Differ tour`, `:Differ chat`, ... still work. See `:help differ` for the details.
@@ -349,6 +356,7 @@ require("differ").setup({
             max_tokens = 16000, effort = "medium", fallbacks = "default", structured = true,
             max_steps = 25, headers = {}, curl = "curl", timeout_ms = 300000 },
   },
+  lazygit = { cmd = "lazygit", width = 0.9, height = 0.9, border = "rounded" }, -- :Differ lazygit
   git = { base = nil, include_untracked = true }, -- base nil = HEAD
   ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true,
          icons = { user = "󰌢", ai = "󰚩", tour = "󰆋", note = "󰌵" } },

@@ -1,6 +1,7 @@
 ---@class DifferConfig
 ---@field ai { provider: string, read_only: boolean, history: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, mock: DifferMockOptions?, api: DifferApiOptions }
 ---@field git { base: string?, include_untracked: boolean }
+---@field lazygit { cmd: string, width: number, height: number, border: string|string[] }
 ---@field ui { layout: string, files_width: integer, files_view: "list"|"tree", chat_width: integer, syntax: boolean, word_diff: boolean, icons: table<string, string> }
 ---@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean, auto_tour: boolean, preview_edits: boolean }
 ---@field keys table<string, string|false> buffer-local keymaps of the review UI (false disables)
@@ -38,6 +39,8 @@ M.defaults = {
     },
   },
   git = { base = nil, include_untracked = true }, -- nil: HEAD (or the empty tree before the first commit)
+  -- :Differ lazygit — lazygit in a floating window (size: fraction of the editor)
+  lazygit = { cmd = "lazygit", width = 0.9, height = 0.9, border = "rounded" },
   -- files_view: "list" (name + directory per row) or "tree" (grouped by directory); `t` switches
   ui = { layout = "three-pane", files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true,
     -- Nerd Font icons; set your own text for a font without them
@@ -95,6 +98,7 @@ M.defaults = {
     toggle_chat = "<leader>dc", -- show / hide the conversation pane (:Differ chat)
     toggle_files = "<leader>dl", -- show / hide the file list (:Differ files)
     toggle_diff = "<leader>dd", -- show / hide the diff pane (:Differ diff)
+    lazygit = "<leader>dg", -- open lazygit in a floating window (:Differ lazygit); the review is read again when it exits
   },
 }
 

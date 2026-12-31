@@ -2697,6 +2697,43 @@ describe("review session (headless UI)", function()
     end)
   end)
 
+  describe("lazygit", function()
+    local LAZYGIT = vim.fn.fnamemodify("tests/fixtures/fake-lazygit.sh", ":p")
+
+    it("opens in a float in the repository, and the review is read again when it exits", function()
+      local args = vim.fn.tempname()
+      vim.env.FAKE_ARGS_FILE = args
+      config.setup({ ai = { provider = "mock" }, lazygit = { cmd = LAZYGIT } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil and #session.get().files > 0
+      end)
+      local S = session.get()
+      local wins = #vim.api.nvim_list_wins()
+      vim.cmd("Differ lazygit log")
+      wait(function()
+        return require("differ.lazygit").current == nil
+      end, "lazygit did not exit")
+      vim.env.FAKE_ARGS_FILE = nil
+      assert.are.equal(wins, #vim.api.nvim_list_wins()) -- the float is gone
+      local rec = vim.fn.readfile(args)
+      assert.are.equal(vim.uv.fs_realpath(dir), vim.uv.fs_realpath(rec[1]))
+      assert.are.equal("log", rec[2])
+      wait(function()
+        return #S.files == 0
+      end, "the review was not read again after the commit")
+    end)
+
+    it("says so when lazygit is not installed", function()
+      config.setup({ lazygit = { cmd = "no-such-lazygit" } })
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m) msgs[#msgs + 1] = m end
+      vim.cmd("Differ lazygit")
+      vim.notify = orig
+      assert.is_truthy(msgs[1]:find("no-such-lazygit is not installed", 1, true))
+    end)
+  end)
+
   describe("panes: zoom, two panes, three panes", function()
     local function open_mock()
       config.setup({ ai = { provider = "mock" } })
