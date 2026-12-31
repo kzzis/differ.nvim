@@ -14,6 +14,7 @@ local M = {}
 ---@field state "pending"|"applied"|"rejected"|"failed"
 ---@field error string? why applying failed
 ---@field line integer? where the change starts in the file (known once found or applied)
+---@field undo { abs: string, rel: string, before: string?, after: string }? what applying wrote (before = nil: it created the file)
 
 --- Proposals from a response, keeping only well-formed ones.
 ---@param list any
@@ -114,6 +115,16 @@ local function buffer_of(abs)
   end
 end
 
+--- Read a buffer that has no unsaved changes again from disk.
+---@param buf integer?
+local function reload(buf)
+  if buf and vim.api.nvim_buf_is_valid(buf) then
+    pcall(vim.api.nvim_buf_call, buf, function()
+      vim.cmd("silent! edit")
+    end)
+  end
+end
+
 --- A relative path that may name a file to create: no absolute paths, drive letters, `..`,
 --- backslashes or NUL.
 ---@param rel string
@@ -208,9 +219,10 @@ function M.apply(root, edit, opts)
   end
 
   local old, new = edit.old, edit.new
-  local start
+  local start, before
   if exists then
     content = read(abs)
+    before = content
     if not content then
       return false, "cannot read " .. rel
     end
@@ -238,13 +250,73 @@ function M.apply(root, edit, opts)
   if not write(abs, content) then
     return false, "cannot write " .. rel
   end
-  if buf and vim.api.nvim_buf_is_valid(buf) then
-    -- the buffer had no unsaved changes: reload it from disk
-    pcall(vim.api.nvim_buf_call, buf, function()
-      vim.cmd("silent! edit")
-    end)
-  end
+  reload(buf)
+  edit.undo = { abs = abs, rel = rel, before = before, after = content }
   return true, nil, { rel = rel, abs = abs, line = line_at(content, start) }
+end
+
+--- Take an applied proposal back: the file gets the text it had before (a file the proposal created
+--- is removed). Only while the file is exactly as applying left it, and its buffer has no unsaved
+--- changes; otherwise nothing is touched.
+---@param edit DifferEdit
+---@return boolean ok
+---@return string? err
+function M.revert(edit)
+  local u = edit.undo
+  if not u then
+    return false, "nothing to undo"
+  end
+  local buf = buffer_of(u.abs)
+  if buf and vim.bo[buf].modified then
+    return false, u.rel .. " has unsaved changes in Neovim; save or discard them first"
+  end
+  if read(u.abs) ~= u.after then
+    return false, u.rel .. " changed after the change was applied; undo it in the file (or with git)"
+  end
+  if u.before == nil then
+    if not os.remove(u.abs) then
+      return false, "cannot remove " .. u.rel
+    end
+  elseif not write(u.abs, u.before) then
+    return false, "cannot write " .. u.rel
+  end
+  reload(buf)
+  edit.undo = nil
+  return true
+end
+
+--- The file a proposal is about, checked like `apply` checks it (a new file: where it would be
+--- created). For showing the proposal; `apply` checks everything again.
+---@param root string
+---@param edit DifferEdit
+---@return { abs: string, rel: string }? target
+---@return string? err
+function M.target(root, edit)
+  if edit.old == "" then
+    local real_root = navigation.realpath(root)
+    if not (real_root and safe_new_rel(edit.file)) or in_git_dir(edit.file) then
+      return nil, "refused path: " .. tostring(edit.file)
+    end
+    local abs = real_root .. "/" .. edit.file
+    local parent = vim.fs.dirname(abs)
+    while parent and not vim.uv.fs_stat(parent) do
+      local up = vim.fs.dirname(parent)
+      if up == parent then
+        break
+      end
+      parent = up
+    end
+    local real_parent = parent and navigation.realpath(parent)
+    if not (real_parent and navigation.within(real_root, real_parent)) then
+      return nil, "refused path outside the repository: " .. edit.file
+    end
+    return { abs = abs, rel = edit.file }
+  end
+  local resolved, err = navigation.resolve(root, edit.file)
+  if not resolved then
+    return nil, (err == "outside" and "refused path outside the repository: " or "file not found: ") .. edit.file
+  end
+  return { abs = resolved.abs, rel = resolved.rel }
 end
 
 --- Lines shown for a proposal in the chat: removed lines with "- ", added lines with "+ ".
@@ -283,6 +355,7 @@ function M.report(events)
   for _, ev in ipairs(events) do
     local what = ev.state == "applied" and "applied"
       or ev.state == "rejected" and "rejected"
+      or ev.state == "undone" and "applied, then undone (the file is as it was before)"
       or ("could not be applied (" .. (ev.error or "error") .. ")")
     lines[#lines + 1] = "- " .. ev.file .. ": " .. what
   end

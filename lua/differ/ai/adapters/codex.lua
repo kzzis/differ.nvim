@@ -60,8 +60,8 @@ function M.build_args(o)
   return args
 end
 
---- argv for the interactive TUI (`:DifferTerminal`), read-only like the chat.
---- With `write = true` (:DifferSubmit -> Codex) the session may edit files, but only after asking:
+--- argv for the interactive TUI (`:Differ terminal`), read-only like the chat.
+--- With `write = true` (:Differ submit -> Codex) the session may edit files, but only after asking:
 --- the sandbox stays read-only and every write needs an approval (`on-request`).
 --- `resume = true` continues the most recent interactive Codex session of this directory.
 ---@param o { cmd: string, thread_id: string?, model: string?, extra_args: string[]?, write: boolean?, prompt: string?, resume: boolean? }

@@ -96,18 +96,18 @@ A tour is an answer given as ordered steps through the code: "the request lands 
 
 | From | How |
 |---|---|
-| Any buffer of a file in the repository | Select the lines and run `:'<,'>DifferTour` (or `:DifferTour` for the cursor line). The question box opens; type your question, or press `<CR>` to send the default one (it is in Japanese, so the answer will be too — type your own for English). |
-| With your own question | `:DifferTour how is the token refreshed?` asks it right away. |
-| The whole repository | `:DifferTour repo in what order are mails sent?` asks about the whole repository, wherever the cursor is. Where no file is open, `:DifferTour` (and `:DifferAsk`) are about the repository anyway. |
-| An ordinary question | Ask about the flow or order of the code with `:DifferAsk` or `a` ("in what order are mails sent?") and the answer is a tour when the AI judges that the question asks for one. Beside the code it starts by itself; in the review tab the steps wait in the chat. `review.auto_tour = false` keeps tours to `:DifferTour`. |
+| Any buffer of a file in the repository | Select the lines and run `:'<,'>Differ tour` (or `:Differ tour` for the cursor line). The question box opens; type your question, or press `<CR>` to send the default one (it is in Japanese, so the answer will be too — type your own for English). |
+| With your own question | `:Differ tour how is the token refreshed?` asks it right away. |
+| The whole repository | `:Differ tour repo in what order are mails sent?` asks about the whole repository, wherever the cursor is. Where no file is open, `:Differ tour` (and `:Differ ask`) are about the repository anyway. |
+| An ordinary question | Ask about the flow or order of the code with `:Differ ask` or `a` ("in what order are mails sent?") and the answer is a tour when the AI judges that the question asks for one. Beside the code it starts by itself; in the review tab the steps wait in the chat. `review.auto_tour = false` keeps tours to `:Differ tour`. |
 | The chat | `gw` tours the code the conversation is about — ask first, then say "show me". |
-| The review tab (`:Differ`) | Select lines in the diff or the shown source and run `:DifferTour`; the tour opens in an ordinary tab page so the code has the whole screen. |
+| The review tab (`:Differ`) | Select lines in the diff or the shown source and run `:Differ tour`; the tour opens in an ordinary tab page so the code has the whole screen. |
 
 Map it if you use it often:
 
 ```lua
-vim.keymap.set("n", "<leader>dt", "<cmd>DifferTour<cr>", { desc = "Differ: tour from this line" })
-vim.keymap.set("x", "<leader>dt", ":DifferTour<cr>", { desc = "Differ: tour of the selection" })
+vim.keymap.set("n", "<leader>dt", "<cmd>Differ tour<cr>", { desc = "Differ: tour from this line" })
+vim.keymap.set("x", "<leader>dt", ":Differ tour<cr>", { desc = "Differ: tour of the selection" })
 ```
 
 ### Walk through it
@@ -120,7 +120,7 @@ While the AI answers, the chat shows what it reads and searches. When the answer
 | buffer of the current step | `<BS>` | previous step |
 | buffer of the current step | `q` | end the tour: the highlights and notes disappear |
 | chat | `<CR>` on a step | jump to that step |
-| anywhere | `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` | the same from any window (`:DifferTourNext` after the end starts the last tour again) |
+| anywhere | `:Differ tour next` / `:Differ tour back` / `:Differ tour end` | the same from any window (`:Differ tour next` after the end starts the last tour again) |
 
 The step keys exist **only in the buffer of the current step and only while the tour is on**; your own mappings on `<CR>`, `<BS>` and `q` come back when the tour moves on or ends. Change them with `keys.tour_next`, `keys.tour_prev`, `keys.tour_end` (and `keys.tour` for `gw`).
 
@@ -132,7 +132,7 @@ The chat keeps the whole tour: a one-to-three sentence summary, then every step 
 - The question is sent with the selected code (or the cursor line) and an instruction to answer as a tour: 3 to 12 steps in the order the code runs, each pointing at a short range of current lines, with at most five lines of text.
 - The AI reads the repository with its read-only tools and follows calls into other files.
 - Steps are untrusted like any reference: a path must resolve inside the repository (symlinks included), or the step is refused with a warning and you can go on to the next one.
-- If the answer arrives while you are typing elsewhere, differ does not steal the cursor: "The tour is ready: `:DifferTourNext` starts it".
+- If the answer arrives while you are typing elsewhere, differ does not steal the cursor: "The tour is ready: `:Differ tour next` starts it".
 
 </details>
 
@@ -155,14 +155,13 @@ The chat keeps the whole tour: a one-to-three sentence summary, then every step 
 ```lua
 {
   "kzzis/differ.nvim",
-  cmd = { "Differ", "DifferAsk", "DifferTour", "DifferClose", "DifferRefresh", "DifferToggleChat",
-          "DifferCancel", "DifferReset", "DifferTerminal", "DifferBack" },
+  cmd = "Differ",
   keys = {
     { "<leader>df", "<cmd>Differ<cr>", desc = "Differ: review changes" },
-    { "<leader>dt", "<cmd>DifferTour<cr>", desc = "Differ: tour from this line" },
-    { "<leader>dt", ":DifferTour<cr>", mode = "x", desc = "Differ: tour of the selection" },
-    { "<leader>da", "<cmd>DifferAsk<cr>", desc = "Differ: ask about this line" },
-    { "<leader>da", ":DifferAsk<cr>", mode = "x", desc = "Differ: ask about the selection" },
+    { "<leader>dt", "<cmd>Differ tour<cr>", desc = "Differ: tour from this line" },
+    { "<leader>dt", ":Differ tour<cr>", mode = "x", desc = "Differ: tour of the selection" },
+    { "<leader>da", "<cmd>Differ ask<cr>", desc = "Differ: ask about this line" },
+    { "<leader>da", ":Differ ask<cr>", mode = "x", desc = "Differ: ask about the selection" },
   },
   opts = {},
 }
@@ -172,7 +171,7 @@ Other plugin managers: add the repository and call `require("differ").setup({})`
 
 ## Quick start
 
-1. Open any file of a git repository, select a function and run `:'<,'>DifferTour`. Press `<CR>` to send the default question, then `<CR>` to step through the answer.
+1. Open any file of a git repository, select a function and run `:'<,'>Differ tour`. Press `<CR>` to send the default question, then `<CR>` to step through the answer.
 2. After the AI has written some code, run `:Differ` to review the changes: `]c` / `[c` move between hunks, `K` explains why a hunk was written this way, `a` asks about it.
 
 ## Features
@@ -190,7 +189,7 @@ Other plugin managers: add the repository and call `require("differ").setup({})`
 
 - Git changes against `HEAD` (staged, unstaged and untracked), refreshed automatically when files change. Set `git.base` to compare with another revision.
 - The file list has two views: `list` (one row per file with its directory) and `tree` (files grouped under directories; a directory holding only one subdirectory shares its line, as in `src/app/`). `t` switches. In the tree, directories close (`▸`, with the number of files they hold) and open (`▾`); `]f` / `[f` follow the order on screen and skip closed directories. The view and the closed directories of each repository are kept for the next `:Differ` while Neovim runs; `ui.files_view` sets the starting view.
-- Ask about the current hunk, selected diff lines (`a`), a file (`a` in the file list) or all changes (`:DifferAsk all`). Follow-up questions keep the context.
+- Ask about the current hunk, selected diff lines (`a`), a file (`a` in the file list) or all changes (`:Differ ask all`). Follow-up questions keep the context.
 - When an answer points at code, the diff moves there by itself (`review.follow_references = false` stops that). Answers show the referenced code underneath; `<CR>` opens it in the centre pane — also for `path:line` written in the text, and for the previous version of deleted lines.
 
 ### "Why was it written this way?" notes
@@ -199,13 +198,37 @@ Other plugin managers: add the repository and call `require("differ").setup({})`
 
 ### Ask about any code
 
-Not only the diff. Select code in the source shown in the centre pane (`a` / visual `a`), or in **any buffer of a file in the repository** (`:'<,'>DifferAsk`), and ask about it or ask for a change. With a range it asks about those lines, without one about the cursor line, and `:DifferAsk file` about the whole file.
+Not only the diff. Select code in the source shown in the centre pane (`a` / visual `a`), or in **any buffer of a file in the repository** (`:'<,'>Differ ask`), and ask about it or ask for a change. With a range it asks about those lines, without one about the cursor line, and `:Differ ask file` about the whole file.
 
-In an ordinary buffer the code stays on screen: only the chat and its question box open on the right of the current tab, even with no changes. `<CR>` on a code location in the answer opens it in the code window, `q` hides the chat (the conversation is kept; asking again or `:DifferToggleChat` shows it), `:Differ` opens the full review with the same conversation and `:DifferClose` ends it. The buffer's text is sent as it is, unsaved changes included.
+In an ordinary buffer the code stays on screen: only the chat and its question box open on the right of the current tab, even with no changes. `<CR>` on a code location in the answer opens it in the code window, `q` hides the chat (the conversation is kept; asking again or `:Differ chat` shows it), `:Differ` opens the full review with the same conversation and `:Differ close` ends it. The buffer's text is sent as it is, unsaved changes included.
 
 ### Proposed changes
 
-Ask for a change in the chat ("add a nil check here", "rename this") and the AI proposes edits. Each one is shown in the chat as a small diff, and nothing is written until you apply it: `ga` applies one, `gA` all of that answer, `gr` rejects one (a failed one can be applied again). differ writes the file itself, the diff pane refreshes, and the next question tells the AI which proposals you applied or rejected. Save a buffer before applying a change to it.
+Select code (or put the cursor on it) and ask for a change in the chat — "add a nil check here", "rename this" — and the AI proposes edits. **Nothing is written until you say so.**
+
+Beside the code, the first proposal shows up **right in the code**: the lines it replaces are marked red and the new text sits under them in green.
+
+```
+  32   } catch (err) {
+  33     await releaseStock(reservation.id);
+     ╭─ ✎ 1/2  proposed  refund the card when a later step fails
+     │ +   } catch (err) {
+     │ +     if (payment) await refundCharge(payment.id);
+     │ +     await releaseStock(reservation.id);
+     ╰─ ga apply · gr reject · <CR> next · q close
+```
+
+| Key (in the code) | Action |
+|---|---|
+| `ga` | apply it, then go on to the next proposal still waiting |
+| `gr` | reject it, then go on |
+| `gu` | undo an applied one (the file gets its old text back) |
+| `<CR>` / `<BS>` | next / previous proposal |
+| `q` | stop showing them |
+
+The chat lists every proposal as a small diff too, with the same keys (`gA` applies all of an answer); `<CR>` on one shows it in the code, and so does `:Differ changes`. In the review tab the proposals wait in the chat instead of moving you, and `review.preview_edits = false` keeps them there everywhere.
+
+differ writes the file itself, the diff pane refreshes, and the next question tells the AI what you applied, rejected or undid. Undo works while the file is exactly as applying left it; after other edits, use the file's own undo or git. Save a buffer before applying a change to it.
 
 ### Review comments and change requests
 
@@ -221,15 +244,15 @@ Only the Claude Code option edits anything.
 
 ### Git history
 
-`:DifferAsk repo` asks about the repository and its history ("when and why did this change?"); so does `:DifferAsk` where no file is open. Claude Code and the HTTP provider read the history through four read-only tools that differ provides (log, show, blame, old versions of files); Codex runs `git` in its read-only sandbox. Turn it off with `ai.history = false` (this removes the tools; Codex can still run `git`).
+`:Differ ask repo` asks about the repository and its history ("when and why did this change?"); so does `:Differ ask` where no file is open. Claude Code and the HTTP provider read the history through four read-only tools that differ provides (log, show, blame, old versions of files); Codex runs `git` in its read-only sandbox. Turn it off with `ai.history = false` (this removes the tools; Codex can still run `git`).
 
 ### Panes and layout
 
 - One, two or three panes. `<leader>dz` shows the pane you are in full screen (handy on a narrow terminal); while zoomed, `]w` / `[w` switch which pane fills the screen, and whatever needs another pane takes its place (`a` shows the chat with the question box, `]c` or opening a reference shows the diff). `<leader>dz` again brings back the panes shown before.
-- `:DifferPanes diff chat` (any of `files`, `diff`, `chat`; none: all three) or `<leader>dl` / `<leader>dc` / `<leader>dd` pick the panes directly. A hidden pane comes back as it was. Following references never brings back a hidden diff.
+- `:Differ panes diff chat` (any of `files`, `diff`, `chat`; none: all three) or `<leader>dl` / `<leader>dc` / `<leader>dd` pick the panes directly. A hidden pane comes back as it was. Following references never brings back a hidden diff.
 - Move between panes with your usual window keys (`<C-w>h/j/k/l`, AstroNvim's `<C-h/j/k/l>`), or `]w` / `[w`.
 - Mouse: click a file to select it (double click: go to its diff), click a code location or a file in the chat to open it, click `Files` / `Chat` in the centre pane's top bar to show or hide those panes.
-- `:DifferTerminal` (`T` in the chat) continues the same session in the real Claude Code or Codex UI.
+- `:Differ terminal` (`T` in the chat) continues the same session in the real Claude Code or Codex UI.
 
 ## Keys
 
@@ -263,7 +286,8 @@ Buffer-local, all configurable in `keys` (set one to `false` to disable it).
 | chat | `a` | follow-up question |
 | chat | `<CR>` | open the reference or the tour step under the cursor |
 | chat | `gw` | guided tour of the code the conversation is about |
-| chat | `ga` / `gr` / `gA` | apply / reject the proposed change under the cursor / apply all of that answer |
+| chat | `ga` / `gr` / `gA` / `gu` | apply / reject the proposed change under the cursor / apply all of that answer / undo an applied one |
+| proposed change in the code | `ga` / `gr` / `gu` / `<CR>` / `<BS>` / `q` | apply / reject / undo / next / previous / stop showing |
 | chat | `]]` `[[` | next / previous turn (folds: `za`, `zM`, `zR`) |
 | chat | `T` | continue in the real Claude Code UI |
 | tour step | `<CR>` / `<BS>` / `q` | next / previous step / end the tour |
@@ -275,29 +299,34 @@ Buffer-local, all configurable in `keys` (set one to `false` to disable it).
 
 ## Commands
 
-<details>
-<summary>All commands</summary>
+Everything is one command, `:Differ`, with a subcommand. `<Tab>` completes the subcommands and their arguments, and `:Differ help` lists them.
 
-| Command | Action |
+| Command | What it does |
 |---|---|
-| `:Differ` | open the review tab |
-| `:DifferTour [repo] [question]` | guided tour from the range or the cursor line, or with `repo` of the whole repository |
-| `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` | move through the tour / end it |
-| `:DifferAsk [hunk\|file\|all\|repo]` | ask about the code, the diff or the repository |
-| `:DifferExplain [question]` / `:DifferExplainToggle` / `:DifferExplainClear` | note under the hunk / show or hide notes / clear them |
-| `:DifferComment` / `:DifferComments` / `:DifferCommentsClear` / `:DifferSubmit` | review comments and the change request |
-| `:DifferEdit` / `:DifferTerminalLog` | continue the edit session / show its output |
-| `:DifferTerminal` | continue in the real Claude Code or Codex UI |
-| `:DifferCancel` / `:DifferReset` | cancel the request / forget the conversation |
-| `:DifferFilesView [list\|tree]` | file list view |
-| `:DifferToggleFiles` / `:DifferToggleChat` / `:DifferToggleDiff` | show / hide a pane |
-| `:DifferZoom` / `:DifferPanes [files] [diff] [chat]` | zoom / choose the panes |
-| `:DifferNextHunk` / `:DifferPrevHunk` / `:DifferBack` | navigation |
-| `:DifferRefresh` / `:DifferClose` | refresh / close |
+| `:Differ` | open the review of the changes |
+| **Read** | |
+| `:Differ ask [file\|all\|repo]` | ask about the selected lines or the cursor line (`file`: the whole file, `all`: all changes, `repo`: the repository) |
+| `:Differ tour [question]` | guided tour from the selected lines or the cursor line |
+| `:Differ tour repo <question>` | guided tour of the whole repository |
+| `:Differ tour next` / `back` / `end` | move through the tour / end it |
+| `:Differ explain [question]` | note under the hunk: why it was written this way |
+| `:Differ notes [toggle\|clear]` | show or hide the notes / remove them |
+| **Change** | |
+| `:Differ changes` | show the latest proposed changes in the code (`ga` apply · `gr` reject · `gu` undo) |
+| `:Differ changes next` / `back` / `close` | move between them / stop showing them |
+| `:Differ comment` | comment on the diff line (or the selected lines) |
+| `:Differ comments [clear]` | list the comments / remove them all |
+| `:Differ submit` | send the comments as a change request |
+| `:Differ edit` / `:Differ log` | continue the edit session / show its output again |
+| **Conversation** | |
+| `:Differ cancel` / `:Differ reset` | cancel the request / start a new conversation |
+| `:Differ terminal` | continue in the real Claude Code or Codex UI |
+| **Screen** | |
+| `:Differ chat` / `:Differ files` / `:Differ diff` | show or hide a pane (`:Differ files list\|tree` picks the file list's view) |
+| `:Differ panes [files] [diff] [chat]` / `:Differ zoom` | choose the panes / one pane full screen |
+| `:Differ refresh` / `:Differ close` | reload from git / close |
 
-See `:help differ` for the details.
-
-</details>
+The older `:Differ ask`, `:Differ tour`, `:Differ chat`, ... still work. See `:help differ` for the details.
 
 ## Configuration
 
@@ -310,7 +339,7 @@ Defaults (see [`lua/differ/config.lua`](lua/differ/config.lua)):
 require("differ").setup({
   ai = {
     provider = "claude",          -- "claude" | "codex" | "api" | "mock"
-    history = true,               -- the AI may read the git history (see :DifferAsk repo)
+    history = true,               -- the AI may read the git history (see :Differ ask repo)
     max_context_chars = 60000,    -- upper bound for the diff sent with a question
     exclude = { ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "secrets/**" }, -- never sent to the AI
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
@@ -324,8 +353,10 @@ require("differ").setup({
   ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true,
          icons = { user = "󰌢", ai = "󰚩", tour = "󰆋", note = "󰌵" } },
   review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true,
-             auto_tour = true }, -- a question about the flow of the code gets a tour too
-  keys = { tour = "gw", tour_next = "<CR>", tour_prev = "<BS>", tour_end = "q", ... },
+             auto_tour = true, -- auto_tour: a question about the flow of the code gets a tour too
+             preview_edits = true }, -- preview_edits: proposed changes are shown in the code
+  keys = { tour = "gw", tour_next = "<CR>", tour_prev = "<BS>", tour_end = "q",
+           apply_edit = "ga", reject_edit = "gr", apply_all_edits = "gA", undo_edit = "gu", ... },
 })
 ```
 
@@ -397,7 +428,7 @@ ai = { provider = "api", api = { format = "openai", model = "<model>",
 
 `structured = true` asks for the answer as JSON in differ's schema (`response_format` json_schema); turn it off for servers that do not support it — a plain-text answer is then shown as it is, without references or tour steps. The model needs tool calling to read files; without it, it answers from the diff alone.
 
-Differences from the CLI providers: the conversation is kept in Neovim's memory (`:DifferReset` forgets it); answers arrive in one piece; there is no terminal UI, so `T` and the edit session of the change request are not available (send the comments to the chat instead). Keys are taken from the environment or a command and passed to `curl` in a temporary file readable only by you, never on the command line.
+Differences from the CLI providers: the conversation is kept in Neovim's memory (`:Differ reset` forgets it); answers arrive in one piece; there is no terminal UI, so `T` and the edit session of the change request are not available (send the comments to the chat instead). Keys are taken from the environment or a command and passed to `curl` in a temporary file readable only by you, never on the command line.
 
 </details>
 
@@ -429,7 +460,7 @@ The recordings above use [`demo/sample`](demo/sample), a small TypeScript order 
 ```sh
 demo/setup.sh /tmp/shop-api          # copy the sample to /tmp/shop-api as a git repository
 cd /tmp/shop-api && nvim -u /path/to/differ.nvim/demo/init.lua src/routes/orders.ts
-# then: 12GV36G:DifferTour<CR><CR>  and <CR> / <BS> / q
+# then: 12GV36G:Differ tour<CR><CR>  and <CR> / <BS> / q
 ```
 
 `DEMO_LANG=ja` switches the scripted answer to Japanese. To record the GIFs again you need [VHS](https://github.com/charmbracelet/vhs), `ttyd`, `ffmpeg` and a Nerd Font:

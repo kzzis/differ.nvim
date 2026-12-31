@@ -2,7 +2,7 @@
 ---@field ai { provider: string, read_only: boolean, history: boolean, max_context_chars: integer, exclude: string[], claude: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, codex: { cmd: string, model: string?, extra_args: string[], timeout_ms: integer }, mock: DifferMockOptions?, api: DifferApiOptions }
 ---@field git { base: string?, include_untracked: boolean }
 ---@field ui { layout: string, files_width: integer, files_view: "list"|"tree", chat_width: integer, syntax: boolean, word_diff: boolean, icons: table<string, string> }
----@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean, auto_tour: boolean }
+---@field review { persist: boolean, auto_refresh: boolean, refresh_debounce_ms: integer, follow_references: boolean, auto_tour: boolean, preview_edits: boolean }
 ---@field keys table<string, string|false> buffer-local keymaps of the review UI (false disables)
 
 local M = {}
@@ -48,12 +48,13 @@ M.defaults = {
       note = "󰌵", -- nf-md-lightbulb
     },
   },
-  -- auto_tour: a question about the flow or order of the code gets a guided tour too (:DifferTour always does)
-  review = { persist = false, auto_refresh = true, refresh_debounce_ms = 300, follow_references = true, auto_tour = true },
+  -- auto_tour: a question about the flow or order of the code gets a guided tour too (:Differ tour always does)
+  -- preview_edits: proposed changes are shown in the code (beside the chat) as soon as they arrive
+  review = { persist = false, auto_refresh = true, refresh_debounce_ms = 300, follow_references = true, auto_tour = true, preview_edits = true },
   -- Buffer-local keys. Pane movement is left to Vim (<C-w>...) and your own window mappings.
   keys = {
     open = "<CR>", -- file list: focus the diff (tree view, on a directory: open / close it) / diff: jump to source
-    files_view = "t", -- file list: switch between the list and the tree view (:DifferFilesView)
+    files_view = "t", -- file list: switch between the list and the tree view (:Differ files list|tree)
     toggle_dir = "za", -- file list, tree view: open / close the directory (on a file: close its directory)
     close_dirs = "zM", -- file list, tree view: close all directories
     open_dirs = "zR", -- file list, tree view: open all directories
@@ -66,15 +67,16 @@ M.defaults = {
     ask = "a", -- normal: current hunk (file list: current file); visual: selected lines; chat pane: follow-up
     cancel = "<C-c>", -- cancel the running AI request
     open_ref = "<CR>", -- chat pane: show the code of the reference under the cursor in the centre pane
-    apply_edit = "ga", -- chat pane: apply the change the AI proposed under the cursor (a failed one: try again)
-    reject_edit = "gr", -- chat pane: reject the proposed change under the cursor
+    apply_edit = "ga", -- chat pane: apply the change the AI proposed under the cursor (a failed one: try again); also on a change shown in the code
+    reject_edit = "gr", -- chat pane: reject the proposed change under the cursor (also on a change shown in the code)
     apply_all_edits = "gA", -- chat pane: apply every pending change of that answer
+    undo_edit = "gu", -- chat pane or a change shown in the code: undo an applied change
     back = "<BS>", -- centre pane: return from a shown source to the diff
     next_turn = "]]", -- chat pane: next / previous question (folds: za, zM, zR)
     prev_turn = "[[",
     input_submit = "<CR>", -- question box: send (insert and normal mode)
     input_newline = "<C-j>", -- question box: new line
-    tour = "gw", -- chat pane: walk through the code the conversation is about, step by step (:DifferTour)
+    tour = "gw", -- chat pane: walk through the code the conversation is about, step by step (:Differ tour)
     tour_next = "<CR>", -- code window, only while a tour is shown there: next step
     tour_prev = "<BS>", -- previous step
     tour_end = "q", -- end the tour
@@ -86,13 +88,13 @@ M.defaults = {
     comment_submit = "S", -- diff: send the comments as a change request (chat / Claude Code / Markdown)
     terminal_edit = "gT", -- continue the Claude Code session that may edit files (started from a change request)
     terminal_log = "gL", -- show the output of the last Claude Code view again (q goes back)
-    terminal = "T", -- continue the conversation in the real Claude Code UI (:DifferTerminal)
-    zoom = "<leader>dz", -- show the pane under the cursor full screen; again: the panes shown before (:DifferZoom)
+    terminal = "T", -- continue the conversation in the real Claude Code UI (:Differ terminal)
+    zoom = "<leader>dz", -- show the pane under the cursor full screen; again: the panes shown before (:Differ zoom)
     next_pane = "]w", -- next / previous pane; while zoomed, show it full screen instead
     prev_pane = "[w",
-    toggle_chat = "<leader>dc", -- show / hide the conversation pane (:DifferToggleChat)
-    toggle_files = "<leader>dl", -- show / hide the file list (:DifferToggleFiles)
-    toggle_diff = "<leader>dd", -- show / hide the diff pane (:DifferToggleDiff)
+    toggle_chat = "<leader>dc", -- show / hide the conversation pane (:Differ chat)
+    toggle_files = "<leader>dl", -- show / hide the file list (:Differ files)
+    toggle_diff = "<leader>dd", -- show / hide the diff pane (:Differ diff)
   },
 }
 

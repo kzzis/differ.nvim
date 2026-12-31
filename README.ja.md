@@ -96,18 +96,18 @@ diff だけでなく、任意の行・選択範囲・ファイル、リポジト
 
 | どこから | 方法 |
 |---|---|
-| リポジトリ内のファイルを開いた任意のバッファ | 行を選択して `:'<,'>DifferTour`（カーソル行からなら `:DifferTour`）。質問欄が開くので、`<CR>` を押せば既定の質問「この処理の流れを、順番にコードをたどりながら説明して」が送られます。自分で質問を書いても構いません。 |
-| 質問をその場で指定 | `:DifferTour トークンはどうやって更新される？` ですぐに送信。 |
-| リポジトリ全体 | `:DifferTour repo メールはどの順番で送られる？` で、カーソルの位置に関係なくリポジトリ全体について質問。ファイルを開いていなければ、`:DifferTour`（と `:DifferAsk`）はそもそもリポジトリについての質問になります。 |
-| ふつうの質問 | `:DifferAsk` や `a` でコードの流れや順番を聞くと（「メールはどの順番で送られる？」）、AI がツアー向きの質問だと判断したときは答えがツアーになります。コードの横ではそのまま始まり、レビュータブではステップがチャットで待機します。`:DifferTour` のときだけにしたいなら `review.auto_tour = false`。 |
+| リポジトリ内のファイルを開いた任意のバッファ | 行を選択して `:'<,'>Differ tour`（カーソル行からなら `:Differ tour`）。質問欄が開くので、`<CR>` を押せば既定の質問「この処理の流れを、順番にコードをたどりながら説明して」が送られます。自分で質問を書いても構いません。 |
+| 質問をその場で指定 | `:Differ tour トークンはどうやって更新される？` ですぐに送信。 |
+| リポジトリ全体 | `:Differ tour repo メールはどの順番で送られる？` で、カーソルの位置に関係なくリポジトリ全体について質問。ファイルを開いていなければ、`:Differ tour`（と `:Differ ask`）はそもそもリポジトリについての質問になります。 |
+| ふつうの質問 | `:Differ ask` や `a` でコードの流れや順番を聞くと（「メールはどの順番で送られる？」）、AI がツアー向きの質問だと判断したときは答えがツアーになります。コードの横ではそのまま始まり、レビュータブではステップがチャットで待機します。`:Differ tour` のときだけにしたいなら `review.auto_tour = false`。 |
 | チャット | `gw` で、それまでの会話で話題にしていたコードをツアー。先に質問してから「見せて」という使い方ができます。 |
-| レビュータブ（`:Differ`） | diff や表示中のソースで行を選んで `:DifferTour`。ツアーは通常のタブページで開くので、コードを画面いっぱいに使えます。 |
+| レビュータブ（`:Differ`） | diff や表示中のソースで行を選んで `:Differ tour`。ツアーは通常のタブページで開くので、コードを画面いっぱいに使えます。 |
 
 よく使うならマッピングしておくと便利です。
 
 ```lua
-vim.keymap.set("n", "<leader>dt", "<cmd>DifferTour<cr>", { desc = "Differ: この行からツアー" })
-vim.keymap.set("x", "<leader>dt", ":DifferTour<cr>", { desc = "Differ: 選択範囲のツアー" })
+vim.keymap.set("n", "<leader>dt", "<cmd>Differ tour<cr>", { desc = "Differ: この行からツアー" })
+vim.keymap.set("x", "<leader>dt", ":Differ tour<cr>", { desc = "Differ: 選択範囲のツアー" })
 ```
 
 ### ツアーを進める
@@ -120,7 +120,7 @@ AI が答えている間、チャットには AI が読んだファイルや検�
 | 現在のステップのバッファ | `<BS>` | 前のステップ |
 | 現在のステップのバッファ | `q` | ツアー終了（ハイライトと説明が消える） |
 | チャット | ステップ上で `<CR>` | そのステップへジャンプ |
-| どこでも | `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` | 上と同じ操作を任意のウィンドウから（終了後の `:DifferTourNext` は最後のツアーを最初から再開） |
+| どこでも | `:Differ tour next` / `:Differ tour back` / `:Differ tour end` | 上と同じ操作を任意のウィンドウから（終了後の `:Differ tour next` は最後のツアーを最初から再開） |
 
 ステップ用のキーは**現在のステップのバッファだけで、ツアー中だけ**有効です。`<CR>`・`<BS>`・`q` に設定していた自分のマッピングは、次のステップへ移るかツアーを終えると元に戻ります。キーは `keys.tour_next`・`keys.tour_prev`・`keys.tour_end`（`gw` は `keys.tour`）で変更できます。
 
@@ -132,7 +132,7 @@ AI が答えている間、チャットには AI が読んだファイルや検�
 - 質問は、選択したコード（またはカーソル行）と「ツアー形式で答えること」という指示と一緒に送られます。ステップは 3〜12 個、コードが実行される順に並び、それぞれ現在のコードの短い範囲を指し、説明は 5 行以内です。
 - AI は読み取り専用のツールでリポジトリを読み、ほかのファイルへの呼び出しも追いかけます。
 - ステップの場所は、ほかの参照と同じく信頼しない前提で扱います。パスは（シンボリックリンクも含めて）リポジトリ内に解決できなければならず、できなければ警告を出してそのステップを拒否します。次のステップへはそのまま進めます。
-- 別の場所で入力している最中に答えが届いた場合、カーソルを奪いません。「The tour is ready: `:DifferTourNext` starts it」と通知されます。
+- 別の場所で入力している最中に答えが届いた場合、カーソルを奪いません。「The tour is ready: `:Differ tour next` starts it」と通知されます。
 
 </details>
 
@@ -155,14 +155,13 @@ AI が答えている間、チャットには AI が読んだファイルや検�
 ```lua
 {
   "kzzis/differ.nvim",
-  cmd = { "Differ", "DifferAsk", "DifferTour", "DifferClose", "DifferRefresh", "DifferToggleChat",
-          "DifferCancel", "DifferReset", "DifferTerminal", "DifferBack" },
+  cmd = "Differ",
   keys = {
     { "<leader>df", "<cmd>Differ<cr>", desc = "Differ: 変更をレビュー" },
-    { "<leader>dt", "<cmd>DifferTour<cr>", desc = "Differ: この行からツアー" },
-    { "<leader>dt", ":DifferTour<cr>", mode = "x", desc = "Differ: 選択範囲のツアー" },
-    { "<leader>da", "<cmd>DifferAsk<cr>", desc = "Differ: この行について質問" },
-    { "<leader>da", ":DifferAsk<cr>", mode = "x", desc = "Differ: 選択範囲について質問" },
+    { "<leader>dt", "<cmd>Differ tour<cr>", desc = "Differ: この行からツアー" },
+    { "<leader>dt", ":Differ tour<cr>", mode = "x", desc = "Differ: 選択範囲のツアー" },
+    { "<leader>da", "<cmd>Differ ask<cr>", desc = "Differ: この行について質問" },
+    { "<leader>da", ":Differ ask<cr>", mode = "x", desc = "Differ: 選択範囲について質問" },
   },
   opts = {},
 }
@@ -172,7 +171,7 @@ AI が答えている間、チャットには AI が読んだファイルや検�
 
 ## クイックスタート
 
-1. git リポジトリ内の任意のファイルを開き、関数を選択して `:'<,'>DifferTour`。`<CR>` で既定の質問を送り、答えが届いたら `<CR>` でステップを進めます。
+1. git リポジトリ内の任意のファイルを開き、関数を選択して `:'<,'>Differ tour`。`<CR>` で既定の質問を送り、答えが届いたら `<CR>` でステップを進めます。
 2. AI にコードを書かせたあとは `:Differ` で変更をレビュー。`]c` / `[c` でハンク間を移動、`K` で「なぜこう書いたか」の解説、`a` で質問。
 
 ## 機能
@@ -190,7 +189,7 @@ AI が答えている間、チャットには AI が読んだファイルや検�
 
 - `HEAD` に対する git の変更（ステージ済み・未ステージ・未追跡）を表示し、ファイルが変わると自動で更新します。別のリビジョンと比べるなら `git.base` を設定します。
 - ファイル一覧には 2 つの表示があります。`list`（1 行に 1 ファイルとそのディレクトリ）と `tree`（ディレクトリごとにまとめて表示。サブディレクトリを 1 つだけ持つディレクトリは `src/app/` のように 1 行にまとめる）。`t` で切り替え。ツリーではディレクトリを閉じたり（`▸`、右端に含まれるファイル数）開いたり（`▾`）でき、`]f` / `[f` は画面の並び順に従い、閉じたディレクトリは飛ばします。表示形式と閉じたディレクトリは、Neovim を起動している間リポジトリごとに次の `:Differ` まで保持されます。初期表示は `ui.files_view` で設定。
-- 現在のハンク、選択した diff の行（`a`）、ファイル（ファイル一覧で `a`）、すべての変更（`:DifferAsk all`）について質問できます。追加の質問は文脈を引き継ぎます。
+- 現在のハンク、選択した diff の行（`a`）、ファイル（ファイル一覧で `a`）、すべての変更（`:Differ ask all`）について質問できます。追加の質問は文脈を引き継ぎます。
 - 答えがコードを指していると、diff が自動でその場所へ移動します（止めるには `review.follow_references = false`）。答えの下には参照先のコードが表示され、`<CR>` で中央のペインに開きます。本文中に書かれた `path:line` や、削除された行の以前のバージョンにも対応しています。
 
 ### 「なぜこう書いた？」ノート
@@ -199,13 +198,37 @@ AI が答えている間、チャットには AI が読んだファイルや検�
 
 ### 任意のコードについて質問
 
-diff だけではありません。中央のペインに表示したソース（`a` / ビジュアル `a`）や、**リポジトリ内のファイルを開いた任意のバッファ**（`:'<,'>DifferAsk`）でコードを選び、質問したり変更を頼んだりできます。範囲を付ければその行について、付けなければカーソル行について、`:DifferAsk file` ならファイル全体について質問します。
+diff だけではありません。中央のペインに表示したソース（`a` / ビジュアル `a`）や、**リポジトリ内のファイルを開いた任意のバッファ**（`:'<,'>Differ ask`）でコードを選び、質問したり変更を頼んだりできます。範囲を付ければその行について、付けなければカーソル行について、`:Differ ask file` ならファイル全体について質問します。
 
-通常のバッファではコードは画面に残ったままで、現在のタブの右側にチャットと質問欄だけが開きます（変更が何もなくても使えます）。答えの中のコードの場所で `<CR>` を押すとコードウィンドウに開き、`q` でチャットを隠し（会話は保持され、もう一度質問するか `:DifferToggleChat` で再表示）、`:Differ` で同じ会話のままレビュー画面を開き、`:DifferClose` で終了します。バッファの内容は保存前の変更も含めてそのまま送られます。
+通常のバッファではコードは画面に残ったままで、現在のタブの右側にチャットと質問欄だけが開きます（変更が何もなくても使えます）。答えの中のコードの場所で `<CR>` を押すとコードウィンドウに開き、`q` でチャットを隠し（会話は保持され、もう一度質問するか `:Differ chat` で再表示）、`:Differ` で同じ会話のままレビュー画面を開き、`:Differ close` で終了します。バッファの内容は保存前の変更も含めてそのまま送られます。
 
 ### 変更の提案
 
-チャットで「ここに nil チェックを追加して」「これをリネームして」のように変更を頼むと、AI が編集を提案します。それぞれチャットに小さな差分として表示され、適用するまでは何も書き込まれません。`ga` で 1 つ適用、`gA` でその答えの提案をすべて適用、`gr` で 1 つ却下（失敗したものは再度適用できます）。ファイルへの書き込みは differ 自身が行い、diff ペインが更新され、次の質問ではどの提案を適用・却下したかが AI に伝わります。変更を適用する前に、そのバッファは保存しておいてください。
+コードを選んで（またはカーソルを置いて）チャットで「ここに nil チェックを追加して」「これをリネームして」のように頼むと、AI が編集を提案します。**あなたが決めるまで、何も書き込まれません。**
+
+コードの横で頼んだ場合、最初の提案が**コードの上にそのまま**表示されます。置き換わる行は赤、新しい内容は緑でその下に並びます。
+
+```
+  32   } catch (err) {
+  33     await releaseStock(reservation.id);
+     ╭─ ✎ 1/2  proposed  refund the card when a later step fails
+     │ +   } catch (err) {
+     │ +     if (payment) await refundCharge(payment.id);
+     │ +     await releaseStock(reservation.id);
+     ╰─ ga apply · gr reject · <CR> next · q close
+```
+
+| キー（コード上で） | 動作 |
+|---|---|
+| `ga` | 適用して、まだ残っている次の提案へ |
+| `gr` | 却下して、次の提案へ |
+| `gu` | 適用したものを元に戻す（ファイルが元の内容に戻る） |
+| `<CR>` / `<BS>` | 次／前の提案 |
+| `q` | 表示を終える |
+
+チャットにもすべての提案が小さな差分として並び、同じキーが使えます（`gA` でその答えの提案をすべて適用）。提案の上で `<CR>` を押すか `:Differ changes` で、コード上に表示します。レビュータブでは画面を移動せずチャットで待機します。どこでもチャットだけにしたいなら `review.preview_edits = false`。
+
+ファイルへの書き込みは differ 自身が行い、diff ペインが更新され、次の質問ではどれを適用・却下・取り消したかが AI に伝わります。元に戻せるのは、適用したあとファイルが変わっていない間だけです。ほかの編集をしたあとは、ファイル自体の undo か git を使ってください。変更を適用する前に、そのバッファは保存しておいてください。
 
 ### レビューコメントと修正依頼
 
@@ -221,15 +244,15 @@ diff だけではありません。中央のペインに表示したソース（
 
 ### git 履歴
 
-`:DifferAsk repo` でリポジトリとその履歴について質問できます（「この変更はいつ、なぜ入った？」）。ファイルを開いていないときの `:DifferAsk` も同じです。Claude Code と HTTP プロバイダーは differ が提供する 4 つの読み取り専用ツール（log、show、blame、ファイルの過去のバージョン）で履歴を読み、Codex は読み取り専用サンドボックスで `git` を実行します。`ai.history = false` で無効化できます（ツールがなくなります。Codex は引き続き `git` を実行できます）。
+`:Differ ask repo` でリポジトリとその履歴について質問できます（「この変更はいつ、なぜ入った？」）。ファイルを開いていないときの `:Differ ask` も同じです。Claude Code と HTTP プロバイダーは differ が提供する 4 つの読み取り専用ツール（log、show、blame、ファイルの過去のバージョン）で履歴を読み、Codex は読み取り専用サンドボックスで `git` を実行します。`ai.history = false` で無効化できます（ツールがなくなります。Codex は引き続き `git` を実行できます）。
 
 ### ペインとレイアウト
 
 - ペインは 1〜3 つ。`<leader>dz` でカーソルのあるペインを全画面表示します（狭いターミナルで便利）。ズーム中は `]w` / `[w` で全画面にするペインを切り替え、別のペインが必要な操作をするとそのペインに入れ替わります（`a` は質問欄付きのチャット、`]c` や参照を開くと diff）。もう一度 `<leader>dz` で元のペイン構成に戻ります。
-- `:DifferPanes diff chat`（`files`・`diff`・`chat` の任意の組み合わせ。指定なしで 3 つすべて）や `<leader>dl` / `<leader>dc` / `<leader>dd` で表示するペインを直接選べます。隠したペインは元の状態のまま戻ります。参照の自動追従で隠した diff が再表示されることはありません。
+- `:Differ panes diff chat`（`files`・`diff`・`chat` の任意の組み合わせ。指定なしで 3 つすべて）や `<leader>dl` / `<leader>dc` / `<leader>dd` で表示するペインを直接選べます。隠したペインは元の状態のまま戻ります。参照の自動追従で隠した diff が再表示されることはありません。
 - ペイン間の移動は普段のウィンドウ操作（`<C-w>h/j/k/l`、AstroNvim の `<C-h/j/k/l>`）か `]w` / `[w` で。
 - マウス：ファイルをクリックで選択（ダブルクリックで diff へ）、チャット内のコードの場所やファイルをクリックで開く、中央ペイン上部の `Files` / `Chat` をクリックでそのペインを表示／非表示。
-- `:DifferTerminal`（チャットでは `T`）で、同じセッションを本物の Claude Code / Codex の UI で続けられます。
+- `:Differ terminal`（チャットでは `T`）で、同じセッションを本物の Claude Code / Codex の UI で続けられます。
 
 ## キー
 
@@ -263,7 +286,8 @@ diff だけではありません。中央のペインに表示したソース（
 | チャット | `a` | 追加の質問 |
 | チャット | `<CR>` | カーソル下の参照やツアーのステップを開く |
 | チャット | `gw` | 会話で話題にしているコードのツアー |
-| チャット | `ga` / `gr` / `gA` | カーソル下の提案を適用／却下／その答えの提案をすべて適用 |
+| チャット | `ga` / `gr` / `gA` / `gu` | カーソル下の提案を適用／却下／その答えの提案をすべて適用／適用したものを元に戻す |
+| コード上の変更提案 | `ga` / `gr` / `gu` / `<CR>` / `<BS>` / `q` | 適用／却下／元に戻す／次／前／表示を終える |
 | チャット | `]]` `[[` | 次／前のやりとり（折りたたみ：`za`・`zM`・`zR`） |
 | チャット | `T` | 本物の Claude Code UI で続ける |
 | ツアーのステップ | `<CR>` / `<BS>` / `q` | 次のステップ／前のステップ／ツアー終了 |
@@ -275,29 +299,34 @@ diff だけではありません。中央のペインに表示したソース（
 
 ## コマンド
 
-<details>
-<summary>すべてのコマンド</summary>
+コマンドは `:Differ` ひとつで、その後ろにサブコマンドを書きます。`<Tab>` でサブコマンドと引数を補完でき、`:Differ help` で一覧を表示します。
 
 | コマンド | 動作 |
 |---|---|
-| `:Differ` | レビュータブを開く |
-| `:DifferTour [repo] [質問]` | 範囲またはカーソル行から（`repo` ならリポジトリ全体の）コードツアー |
-| `:DifferTourNext` / `:DifferTourPrev` / `:DifferTourEnd` | ツアーを進める・戻る／終了 |
-| `:DifferAsk [hunk\|file\|all\|repo]` | コード・diff・リポジトリについて質問 |
-| `:DifferExplain [質問]` / `:DifferExplainToggle` / `:DifferExplainClear` | ハンクの下にノート／ノートの表示切替／削除 |
-| `:DifferComment` / `:DifferComments` / `:DifferCommentsClear` / `:DifferSubmit` | レビューコメントと修正依頼 |
-| `:DifferEdit` / `:DifferTerminalLog` | 編集セッションを再開／出力を表示 |
-| `:DifferTerminal` | 本物の Claude Code / Codex の UI で続ける |
-| `:DifferCancel` / `:DifferReset` | リクエストをキャンセル／会話を忘れる |
-| `:DifferFilesView [list\|tree]` | ファイル一覧の表示形式 |
-| `:DifferToggleFiles` / `:DifferToggleChat` / `:DifferToggleDiff` | ペインの表示・非表示 |
-| `:DifferZoom` / `:DifferPanes [files] [diff] [chat]` | ズーム／表示するペインを選ぶ |
-| `:DifferNextHunk` / `:DifferPrevHunk` / `:DifferBack` | 移動 |
-| `:DifferRefresh` / `:DifferClose` | 更新／閉じる |
+| `:Differ` | 変更のレビューを開く |
+| **読む** | |
+| `:Differ ask [file\|all\|repo]` | 選択した行かカーソル行について質問（`file`：ファイル全体、`all`：すべての変更、`repo`：リポジトリ） |
+| `:Differ tour [質問]` | 選択した行かカーソル行からコードツアー |
+| `:Differ tour repo <質問>` | リポジトリ全体のコードツアー |
+| `:Differ tour next` / `back` / `end` | ツアーを進める・戻る／終了 |
+| `:Differ explain [質問]` | ハンクの下に「なぜこう書いたか」のノート |
+| `:Differ notes [toggle\|clear]` | ノートの表示切替／削除 |
+| **変える** | |
+| `:Differ changes` | 最新の変更提案をコード上に表示（`ga` 適用 · `gr` 却下 · `gu` 元に戻す） |
+| `:Differ changes next` / `back` / `close` | 提案間を移動／表示を終える |
+| `:Differ comment` | diff の行（または選択した行）にコメント |
+| `:Differ comments [clear]` | コメント一覧／すべて削除 |
+| `:Differ submit` | コメントを修正依頼として送る |
+| `:Differ edit` / `:Differ log` | 編集セッションを再開／出力を再表示 |
+| **会話** | |
+| `:Differ cancel` / `:Differ reset` | リクエストをキャンセル／新しい会話を始める |
+| `:Differ terminal` | 本物の Claude Code / Codex の UI で続ける |
+| **画面** | |
+| `:Differ chat` / `:Differ files` / `:Differ diff` | ペインの表示・非表示（`:Differ files list\|tree` でファイル一覧の表示形式） |
+| `:Differ panes [files] [diff] [chat]` / `:Differ zoom` | 表示するペインを選ぶ／1 つを全画面に |
+| `:Differ refresh` / `:Differ close` | git から再読み込み／閉じる |
 
-詳しくは `:help differ` を参照してください。
-
-</details>
+以前の `:Differ ask`・`:Differ tour`・`:Differ chat` なども引き続き使えます。詳しくは `:help differ` を参照してください。
 
 ## 設定
 
@@ -310,7 +339,7 @@ diff だけではありません。中央のペインに表示したソース（
 require("differ").setup({
   ai = {
     provider = "claude",          -- "claude" | "codex" | "api" | "mock"
-    history = true,               -- AI が git 履歴を読めるようにする（:DifferAsk repo を参照）
+    history = true,               -- AI が git 履歴を読めるようにする（:Differ ask repo を参照）
     max_context_chars = 60000,    -- 質問と一緒に送る diff の上限
     exclude = { ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "secrets/**" }, -- AI には送らない
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
@@ -324,8 +353,10 @@ require("differ").setup({
   ui = { files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true,
          icons = { user = "󰌢", ai = "󰚩", tour = "󰆋", note = "󰌵" } },
   review = { auto_refresh = true, refresh_debounce_ms = 300, follow_references = true,
-             auto_tour = true }, -- コードの流れを聞く質問にもツアーで答える
-  keys = { tour = "gw", tour_next = "<CR>", tour_prev = "<BS>", tour_end = "q", ... },
+             auto_tour = true, -- auto_tour: コードの流れを聞く質問にもツアーで答える
+             preview_edits = true }, -- preview_edits: 変更提案をコード上に表示
+  keys = { tour = "gw", tour_next = "<CR>", tour_prev = "<BS>", tour_end = "q",
+           apply_edit = "ga", reject_edit = "gr", apply_all_edits = "gA", undo_edit = "gu", ... },
 })
 ```
 
@@ -397,7 +428,7 @@ ai = { provider = "api", api = { format = "openai", model = "<model>",
 
 `structured = true` は differ のスキーマに沿った JSON で答えるよう求めます（`response_format` の json_schema）。対応していないサーバーでは無効にしてください。その場合、プレーンテキストの答えが参照やツアーのステップなしでそのまま表示されます。ファイルを読むにはツール呼び出しに対応したモデルが必要で、非対応なら diff だけを見て答えます。
 
-CLI プロバイダーとの違い：会話は Neovim のメモリに保持されます（`:DifferReset` で忘れます）。答えはまとめて届きます。ターミナル UI がないため、`T` と修正依頼の編集セッションは使えません（コメントはチャットに送ってください）。キーは環境変数かコマンドから取得し、コマンドラインには載せず、自分だけが読める一時ファイル経由で `curl` に渡します。
+CLI プロバイダーとの違い：会話は Neovim のメモリに保持されます（`:Differ reset` で忘れます）。答えはまとめて届きます。ターミナル UI がないため、`T` と修正依頼の編集セッションは使えません（コメントはチャットに送ってください）。キーは環境変数かコマンドから取得し、コマンドラインには載せず、自分だけが読める一時ファイル経由で `curl` に渡します。
 
 </details>
 
@@ -429,7 +460,7 @@ AI を読み取り専用にしているのはプロンプトではなく**ツー
 ```sh
 demo/setup.sh /tmp/shop-api          # サンプルを /tmp/shop-api に git リポジトリとしてコピー
 cd /tmp/shop-api && DEMO_LANG=ja nvim -u /path/to/differ.nvim/demo/init.lua src/routes/orders.ts
-# あとは 12GV36G:DifferTour<CR><CR> を入力し、<CR> / <BS> / q で操作
+# あとは 12GV36G:Differ tour<CR><CR> を入力し、<CR> / <BS> / q で操作
 ```
 
 `DEMO_LANG=ja` で台本の答えが日本語になります（指定しなければ英語）。GIF を録り直すには [VHS](https://github.com/charmbracelet/vhs)・`ttyd`・`ffmpeg`・Nerd Font（日本語版は Noto Sans CJK などの CJK フォントも）が必要です。

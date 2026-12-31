@@ -79,9 +79,9 @@ function M.build_args(o)
   return args
 end
 
---- argv for the interactive TUI (`:DifferTerminal`). Same read-only restrictions as the print mode;
+--- argv for the interactive TUI (`:Differ terminal`). Same read-only restrictions as the print mode;
 --- `--resume` does not inherit them, so they are repeated here too.
---- With `write = true` (:DifferSubmit -> Claude Code) the session may edit files, but never without asking:
+--- With `write = true` (:Differ submit -> Claude Code) the session may edit files, but never without asking:
 --- `--permission-mode default` is explicit so that a user setting cannot turn it into auto-accept.
 --- The first message is `prompt`.
 --- `session_id` names the session: `--session-id` for a new one, `--resume` (with `resume = true`) to continue it.
