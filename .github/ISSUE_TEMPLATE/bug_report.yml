@@ -1,0 +1,64 @@
+name: Bug report
+description: Something in differ.nvim does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please **leave out secrets**: API keys, tokens, and code you cannot share.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+      placeholder: |
+        1. Opened src/app.ts, selected a function, ran :Differ tour
+        2. Expected the tour to start; instead …
+    validations:
+      required: true
+  - type: textarea
+    id: health
+    attributes:
+      label: ":checkhealth differ"
+      description: Run `:checkhealth differ` and paste the output (it shows whether credentials are set, never their values).
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: AI provider
+      options:
+        - claude (Claude Code CLI)
+        - codex (Codex CLI)
+        - api (Anthropic Messages API)
+        - api (OpenAI-compatible)
+        - mock
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: differ.nvim version
+      description: A release (e.g. v0.1.0) or a commit (`git -C <plugin dir> rev-parse --short HEAD`).
+    validations:
+      required: true
+  - type: input
+    id: nvim
+    attributes:
+      label: Neovim version and OS
+      placeholder: "NVIM v0.11.5, macOS 15"
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Your differ setup
+      description: The options you pass to `require("differ").setup()`, if any.
+      render: lua
+  - type: textarea
+    id: messages
+    attributes:
+      label: Errors or messages
+      description: Anything from `:messages` around the problem.
+      render: text

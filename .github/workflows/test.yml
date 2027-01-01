@@ -16,11 +16,32 @@ jobs:
           version: 2.7.0
           args: --check lua tests plugin demo/init.lua
 
-  test:
+  typecheck:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: stable
+      - name: Install lua-language-server
+        run: |
+          mkdir -p "$RUNNER_TEMP/luals"
+          curl -fsSL "https://github.com/LuaLS/lua-language-server/releases/download/3.15.0/lua-language-server-3.15.0-linux-x64.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP/luals"
+      - name: Type check
+        run: make typecheck LUALS="$RUNNER_TEMP/luals/bin/lua-language-server"
+
+  test:
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         nvim: [v0.11.0, stable, nightly]
+        include:
+          - os: macos-latest
+            nvim: stable
     steps:
       - uses: actions/checkout@v4
       - uses: rhysd/action-setup-vim@v1
