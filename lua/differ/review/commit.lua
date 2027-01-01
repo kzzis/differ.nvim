@@ -110,7 +110,8 @@ function M.message(lines)
 end
 
 --- The repository: the one under review, else the one around the current file.
----@return string?, table? root, session
+---@return string? root
+---@return table? session
 local function repo()
   local session = require("differ.review.session")
   local s = session.get()
@@ -127,6 +128,7 @@ local function repo()
       end
     end
   end
+  return nil, nil
 end
 
 ---@param buf integer

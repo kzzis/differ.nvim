@@ -105,7 +105,7 @@ end
 ---@param name string
 ---@param input table
 ---@param ctx { root: string, exclude: string[], history: boolean? }
----@param cb fun(text: string, is_error: boolean)
+---@param cb fun(text: string, is_error: boolean?)
 function M.run(name, input, ctx, cb)
   input = type(input) == "table" and input or {}
   local function done(text, err)
@@ -165,7 +165,7 @@ function M.run(name, input, ctx, cb)
         local real_root = navigation.realpath(ctx.root)
         local real = navigation.realpath(real_root .. "/" .. input.path)
         if real and real_root and navigation.within(real_root, real) then
-          r = { rel = real == real_root and "." or real:sub(#real_root + 2) }
+          r = { abs = real, rel = real == real_root and "." or real:sub(#real_root + 2) }
         end
       end
       if not r then

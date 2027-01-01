@@ -1369,7 +1369,7 @@ function M.ask_command(scope, range, opts)
   end
   if s and not scope and (buf == s.layout.bufs.chat or buf == s.layout.bufs.input) then
     if opts then
-      local ctx = s.pending
+      local ctx = s.pending ---@type table?
       if not ctx and #s.conv.entries > 0 then
         ctx = { followup = true, label = "this conversation" }
       end
