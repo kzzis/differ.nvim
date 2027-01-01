@@ -155,6 +155,7 @@ AI が答えている間、チャットには AI が読んだファイルや検�
 ```lua
 {
   "kzzis/differ.nvim",
+  version = "*", -- 最新のリリース。省くと最新のコミット
   cmd = "Differ",
   keys = {
     { "<leader>df", "<cmd>Differ<cr>", desc = "Differ: 変更をレビュー" },
@@ -168,6 +169,8 @@ AI が答えている間、チャットには AI が読んだファイルや検�
 ```
 
 ほかのプラグインマネージャーでは、リポジトリを追加して `require("differ").setup({})` を呼んでください。
+
+入れたら `:checkhealth differ` を実行してください。Neovim、git、AI プロバイダー（CLI、または `curl` と API の認証情報 ── あるかどうかだけ）、lazygit を確認します。バージョンごとの変更は [CHANGELOG.md](CHANGELOG.md) にあります。
 
 ## クイックスタート
 
@@ -207,6 +210,12 @@ diff だけではありません。中央のペインに表示したソース（
 コードを選んで（またはカーソルを置いて）チャットで「ここに nil チェックを追加して」「これをリネームして」のように頼むと、AI が編集を提案します。**あなたが決めるまで、何も書き込まれません。**
 
 コードの横で頼んだ場合、最初の提案が**コードの上にそのまま**表示されます。置き換わる行は赤、新しい内容は緑でその下に並びます。
+
+<p align="center">
+  <img src="assets/changes-ja.gif" alt="変更を頼み、コード上で ga で適用、gu で元に戻し、AI が書いたメッセージでコミット" width="100%">
+  <br>
+  <sub>変更を頼む → コード上で適用（<code>ga</code>）・元に戻す（<code>gu</code>）→ <code>:Differ commit all</code> → <code>:w</code> · <a href="assets/changes-ja.mp4">MP4</a></sub>
+</p>
 
 ```
   32   } catch (err) {
@@ -475,13 +484,16 @@ AI を読み取り専用にしているのはプロンプトではなく**ツー
 demo/setup.sh /tmp/shop-api          # サンプルを /tmp/shop-api に git リポジトリとしてコピー
 cd /tmp/shop-api && DEMO_LANG=ja nvim -u /path/to/differ.nvim/demo/init.lua src/routes/orders.ts
 # あとは 12GV36G:Differ tour<CR><CR> を入力し、<CR> / <BS> / q で操作
+# 変更依頼のデモ（nvim の前に DEMO_SCENE=changes）：32G:Differ ask<CR>、質問、<CR>、そのあと ga / gu
 ```
 
 `DEMO_LANG=ja` で台本の答えが日本語になります（指定しなければ英語）。GIF を録り直すには [VHS](https://github.com/charmbracelet/vhs)・`ttyd`・`ffmpeg`・Nerd Font（日本語版は Noto Sans CJK などの CJK フォントも）が必要です。
 
 ```sh
-demo/record.sh ja    # assets/tour-ja.gif と .mp4
-demo/record.sh en    # assets/tour-en.gif と .mp4
+demo/record.sh tour ja       # assets/tour-ja.gif と .mp4
+demo/record.sh tour en       # assets/tour-en.gif と .mp4
+demo/record.sh changes ja    # assets/changes-ja.gif と .mp4：変更を頼み、適用してコミット
+demo/record.sh changes en
 ```
 
 本物のプロバイダーでサンプルを試せば、AI 自身の答えでツアーが見られます。
@@ -490,9 +502,12 @@ demo/record.sh en    # assets/tour-en.gif と .mp4
 
 ```
 make test        # plenary.nvim が必要（自動で見つからなければ PLENARY=/path/to/plenary.nvim）
+make format      # StyLua で整形（CI が make lint で確認します）
 ```
 
 テストは偽の `claude`・`codex`・`curl` スクリプトとモックアダプターを使うので、オフラインで実行できます。
+
+リリースするときは、[CHANGELOG.md](CHANGELOG.md) にそのバージョンの節を書き、`v0.2.0` のようなタグを push します。release ワークフローがその内容で GitHub のリリースを作ります。
 
 ## ライセンス
 

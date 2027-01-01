@@ -100,7 +100,65 @@ local function find(file, pattern)
   return 1
 end
 
+-- demo/changes.tape: a change is asked for, proposed in the code, applied, then committed.
+local function change_response()
+  return {
+    message = t(
+      "When saving the order fails after the charge, nothing refunds the card. These changes keep the payment outside the try block and refund it in the catch, with a new refundCharge in charge.ts.",
+      "課金のあとで注文の保存に失敗しても、カードは返金されません。paymentをtryの外に出し、catchで返金するようにします（charge.tsにrefundChargeを追加）。"
+    ),
+    references = {},
+    session_id = "demo",
+    tools = { { name = "Read", path = "src/routes/orders.ts" }, { name = "Read", path = "src/payments/charge.ts" } },
+    edits = {
+      {
+        file = "src/routes/orders.ts",
+        description = t("keep the payment outside the try block", "paymentをtryの外で宣言する"),
+        old_string = "  try {\n    const payment = await chargeCard(body.cardToken, reservation.total);",
+        new_string = "  let payment: { id: string } | undefined;\n  try {\n    payment = await chargeCard(body.cardToken, reservation.total);",
+      },
+      {
+        file = "src/routes/orders.ts",
+        description = t(
+          "refund the card when a later step fails",
+          "後の処理が失敗したらカードを返金する"
+        ),
+        old_string = "  } catch (err) {\n    await releaseStock(reservation.id);",
+        new_string = "  } catch (err) {\n    if (payment) await refundCharge(payment.id);\n    await releaseStock(reservation.id);",
+      },
+      {
+        file = "src/routes/orders.ts",
+        description = t("import refundCharge", "refundChargeをimport"),
+        old_string = 'import { chargeCard } from "../payments/charge.js";',
+        new_string = 'import { chargeCard, refundCharge } from "../payments/charge.js";',
+      },
+      {
+        file = "src/payments/charge.ts",
+        description = t("refundCharge: give a charge back", "refundCharge：課金を取り消す"),
+        old_string = "  return (await res.json()) as { id: string };\n}",
+        new_string = '  return (await res.json()) as { id: string };\n}\n\nexport async function refundCharge(paymentId: string) {\n  await fetch(`${API}/${paymentId}/refund`, { method: "POST" });\n}',
+      },
+    },
+  }
+end
+
+local function commit_response()
+  return {
+    message = t(
+      "fix(orders): refund the card when saving the order fails\n\nA failure after chargeCard gave the stock back but left the card\ncharged. Keep the payment outside the try block and refund it in the\ncatch, through the new refundCharge.",
+      "fix(orders): 注文の保存に失敗したらカードを返金する\n\nchargeCardのあとで失敗すると、在庫は戻るのに課金は残っていた。\npaymentをtryの外に出し、catchで新しいrefundChargeを呼んで返金する。"
+    ),
+    references = {},
+  }
+end
+
 local function response(request)
+  if (request.prompt or ""):find("## Recent commits", 1, true) then
+    return commit_response()
+  end
+  if vim.env.DEMO_SCENE == "changes" then
+    return change_response()
+  end
   local cwd = request.cwd or vim.fn.getcwd()
   local tour = {}
   for _, s in ipairs(steps) do

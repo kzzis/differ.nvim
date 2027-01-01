@@ -269,6 +269,7 @@ function M.open(all)
     title_pos = "center",
   })
   vim.wo[win].wrap = true
+  vim.wo[win].number, vim.wo[win].relativenumber, vim.wo[win].signcolumn = false, false, "no"
   M.current = { buf = buf, win = win }
   local footer = { "", "# :w commits with this message · q cancels · lines starting with # are left out" }
   footer[#footer + 1] = "# "

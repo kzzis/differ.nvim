@@ -12,6 +12,9 @@ chat, it proposes edits, shown as small diffs; differ writes them only when you
 apply them (`ga`, `gA`), and tells the AI with the next question what you
 applied or rejected.
 
+Run `:checkhealth differ` to check what differ needs: Neovim, git, the AI
+provider (its CLI, or curl and whether API credentials are set) and lazygit.
+
 ==============================================================================
 COMMANDS                                                *differ-commands*
 

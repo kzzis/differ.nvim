@@ -28,7 +28,7 @@ Type "V"
 Sleep 300ms
 Type@40ms "jjjjjjjjjjjjjjjjjjjjjjjj"
 Sleep 800ms
-Type ":DifferTour"
+Type ":Differ tour"
 Sleep 600ms
 Enter
 Sleep 1.5s

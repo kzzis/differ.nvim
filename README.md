@@ -155,6 +155,7 @@ The chat keeps the whole tour: a one-to-three sentence summary, then every step 
 ```lua
 {
   "kzzis/differ.nvim",
+  version = "*", -- the latest release; leave out for the latest commit
   cmd = "Differ",
   keys = {
     { "<leader>df", "<cmd>Differ<cr>", desc = "Differ: review changes" },
@@ -168,6 +169,8 @@ The chat keeps the whole tour: a one-to-three sentence summary, then every step 
 ```
 
 Other plugin managers: add the repository and call `require("differ").setup({})`.
+
+Then run `:checkhealth differ`: it checks Neovim, git, the AI provider (its CLI, or `curl` and the API credentials — only whether they are there) and lazygit. Changes between versions are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
@@ -207,6 +210,12 @@ In an ordinary buffer the code stays on screen: only the chat and its question b
 Select code (or put the cursor on it) and ask for a change in the chat — "add a nil check here", "rename this" — and the AI proposes edits. **Nothing is written until you say so.**
 
 Beside the code, the first proposal shows up **right in the code**: the lines it replaces are marked red and the new text sits under them in green.
+
+<p align="center">
+  <img src="assets/changes-en.gif" alt="Ask for a change, apply the proposals in the code with ga, undo one with gu, then commit with an AI-written message" width="100%">
+  <br>
+  <sub>Ask for a change → apply it in the code (<code>ga</code>), undo (<code>gu</code>) → <code>:Differ commit all</code> → <code>:w</code> · <a href="assets/changes-en.mp4">MP4</a></sub>
+</p>
 
 ```
   32   } catch (err) {
@@ -475,13 +484,16 @@ The recordings above use [`demo/sample`](demo/sample), a small TypeScript order 
 demo/setup.sh /tmp/shop-api          # copy the sample to /tmp/shop-api as a git repository
 cd /tmp/shop-api && nvim -u /path/to/differ.nvim/demo/init.lua src/routes/orders.ts
 # then: 12GV36G:Differ tour<CR><CR>  and <CR> / <BS> / q
+# the change request (DEMO_SCENE=changes before nvim): 32G:Differ ask<CR>, a question, <CR>, then ga / gu
 ```
 
 `DEMO_LANG=ja` switches the scripted answer to Japanese. To record the GIFs again you need [VHS](https://github.com/charmbracelet/vhs), `ttyd`, `ffmpeg` and a Nerd Font:
 
 ```sh
-demo/record.sh en    # assets/tour-en.gif and .mp4
-demo/record.sh ja    # assets/tour-ja.gif and .mp4
+demo/record.sh tour en       # assets/tour-en.gif and .mp4
+demo/record.sh tour ja       # assets/tour-ja.gif and .mp4
+demo/record.sh changes en    # assets/changes-en.gif and .mp4: a change request, applied and committed
+demo/record.sh changes ja
 ```
 
 With a real provider, try the same in the sample: the answers will be the AI's own.
@@ -490,9 +502,12 @@ With a real provider, try the same in the sample: the answers will be the AI's o
 
 ```
 make test        # needs plenary.nvim (PLENARY=/path/to/plenary.nvim if not auto-detected)
+make format      # format with StyLua (CI checks it: make lint)
 ```
 
 Tests use fake `claude`, `codex` and `curl` scripts and the mock adapter, so they run offline.
+
+To release, add the version's section to [CHANGELOG.md](CHANGELOG.md) and push a tag such as `v0.2.0`: the release workflow creates the GitHub release with those notes.
 
 ## License
 
