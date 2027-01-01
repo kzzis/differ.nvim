@@ -15,6 +15,51 @@ applied or rejected.
 ==============================================================================
 COMMANDS                                                *differ-commands*
 
+Everything is one command with a subcommand; <Tab> completes the subcommands
+and their arguments, and `:Differ help` lists them. A range (visual
+selection) works where it makes sense.
+
+:Differ                         Open the review tab.
+:Differ ask [file|all|repo]     Ask about the selection / cursor line / hunk.
+:Differ tour [question]         Guided tour from the selection / cursor line.
+:Differ tour repo {question}    Guided tour of the whole repository.
+:Differ tour next|back|end      Move through the tour / end it.
+:Differ explain [question]      Note under the hunk (why it was written so).
+:Differ notes [toggle|clear]    Show or hide the notes / remove them.
+:Differ changes [next|back|close]
+                                Show the latest proposed changes in the code
+                                (see |differ-changes|) / move / stop.
+:Differ comment                 Comment on the diff line (range: the lines).
+:Differ comments [clear]        List the comments / remove them all.
+:Differ submit                  Send the comments as a change request.
+:Differ edit                    Continue the session that may edit files.
+:Differ log                     Show its output again.
+:Differ cancel                  Cancel the running request.
+:Differ reset                   Forget the conversation.
+:Differ terminal                Continue in the real Claude Code / Codex UI.
+:Differ chat|files|diff         Show or hide a pane; `:Differ files list|tree`
+                                picks the file list's view.
+:Differ panes [files] [diff] [chat]
+                                Show exactly these panes.
+:Differ zoom                    The pane under the cursor full screen.
+:Differ commit [all]            The AI drafts the commit message for the
+                                staged changes (all: every change), using
+                                the diff, the recent commits and the review
+                                conversation (questions, applied / rejected
+                                / undone proposals, comments). Edit it; `:w`
+                                commits, `q` cancels (`<leader>dm`,
+                                `keys.commit`).
+:Differ lazygit [args]          lazygit in a floating window, in the
+                                repository; the review is read again when
+                                it exits (`<leader>dg` in differ's panes,
+                                `keys.lazygit`; `lazygit = { cmd, width,
+                                height, border }`).
+:Differ refresh                 Reload the changes.
+:Differ close                   Close differ.
+:Differ help                    List the subcommands.
+
+The older commands below still work and do the same.
+
 :Differ               Open the review tab.
 :DifferClose          Close it.
 :DifferRefresh        Reload the changes now (done automatically otherwise).
@@ -109,12 +154,16 @@ are kept for the next :Differ while Neovim runs.
   comment_submit `S`                 Diff: send the comments as a change request.
   ask `a`                            Hunk / file / selection / follow-up.
   cancel `<C-c>`                     Cancel the request.
-  open_ref `<CR>`                    Chat: show the referenced code.
+  open_ref `<CR>`                    Chat: show the referenced code (on a
+                                     proposed change: show it in the code).
   apply_edit `ga`                    Chat: apply the proposed change under the
                                      cursor (a failed one: try again).
   reject_edit `gr`                   Chat: reject the proposed change.
   apply_all_edits `gA`               Chat: apply all pending changes of the
                                      answer.
+  undo_edit `gu`                     Chat: undo an applied change.
+                                     `ga`, `gr` and `gu` also work on a change
+                                     shown in the code (|differ-changes|).
   back `<BS>`                        Shown source: back to the diff (`q` and
                                      the hunk / file keys also work).
                                      `a` / visual `a` there asks about the
@@ -171,6 +220,28 @@ file before applying a proposed change to it). `ai.exclude` applies, and
 files outside the repository under review are refused.
 
 ==============================================================================
+PROPOSED CHANGES                                          *differ-changes*
+
+Ask for a change and the AI proposes edits; nothing is written until you
+apply them. Beside the code, the first proposal is shown in the code itself:
+the lines it replaces are marked and the new text is drawn under them as
+virtual lines. In that buffer, `ga` applies it and `gr` rejects it (both go on
+to the next proposal still waiting), `gu` undoes an applied one, `<CR>` /
+`<BS>` move to the next / previous proposal and `q` stops showing them (the
+tour keys `keys.tour_next`, `keys.tour_prev`, `keys.tour_end`). These keys
+exist only there and only meanwhile; the buffer's own mappings come back.
+
+The chat lists every proposal as a small diff with the same keys, plus `gA`
+for all of an answer; `<CR>` on one, or `:Differ changes`, shows it in the
+code. In the review tab proposals wait in the chat; `review.preview_edits =
+false` keeps them there everywhere.
+
+Undo gives the file the text it had before (a created file is removed), but
+only while the file is exactly as applying left it and its buffer has no
+unsaved changes. The next question tells the AI what you applied, rejected or
+undid.
+
+==============================================================================
 GUIDED TOURS                                                *differ-tour*
 
 :DifferTour asks for the flow of the code as a tour. Without a question the
@@ -208,7 +279,8 @@ CONFIGURATION                                           *differ-config*
            chat_width = 50, syntax = true, word_diff = true,
            icons = {} }, -- user, ai, tour, note (default: Nerd Font icons)
     review = { auto_refresh = true, refresh_debounce_ms = 300,
-               follow_references = true, auto_tour = true },
+               follow_references = true, auto_tour = true,
+               preview_edits = true },
   })
 <
 

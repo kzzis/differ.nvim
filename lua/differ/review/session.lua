@@ -10,6 +10,7 @@ local prompt = require("differ.ai.prompt")
 local nav = require("differ.navigation")
 local explain = require("differ.review.explain")
 local tour = require("differ.review.tour")
+local preview = require("differ.review.preview")
 local comments = require("differ.review.comments")
 local edits = require("differ.review.edits")
 local syntax = require("differ.ui.syntax")
@@ -276,7 +277,7 @@ function M.toggle_dir(target, open)
     return
   end
   if S.files_view ~= "tree" then
-    return notify("Directories can be opened and closed in the tree view (" .. (config.options.keys.files_view or ":DifferFilesView tree") .. ")")
+    return notify("Directories can be opened and closed in the tree view (" .. (config.options.keys.files_view or ":Differ files tree") .. ")")
   end
   local win = S.layout.wins.files
   if not target then
@@ -309,7 +310,7 @@ function M.toggle_all_dirs(open)
     return
   end
   if S.files_view ~= "tree" then
-    return notify("Directories can be opened and closed in the tree view (" .. (config.options.keys.files_view or ":DifferFilesView tree") .. ")")
+    return notify("Directories can be opened and closed in the tree view (" .. (config.options.keys.files_view or ":Differ files tree") .. ")")
   end
   for k in pairs(S.collapsed) do
     S.collapsed[k] = nil
@@ -903,12 +904,15 @@ local function setup_keymaps()
   })
   for _, buf in ipairs(panes) do
     map(buf, "cancel", M.cancel, "cancel the AI request")
+    map(buf, "lazygit", function() require("differ.lazygit").open() end, "open lazygit")
+    map(buf, "commit", function() require("differ.review.commit").open() end, "draft the commit message with the AI")
     map(buf, "terminal", M.terminal, "continue in the AI tool's own UI")
   end
   map(b.chat, "open_ref", M.open_ref, "show the referenced code")
   map(b.chat, "apply_edit", M.apply_edit, "apply the proposed change")
   map(b.chat, "reject_edit", M.reject_edit, "reject the proposed change")
   map(b.chat, "apply_all_edits", M.apply_all_edits, "apply all proposed changes of the answer")
+  map(b.chat, "undo_edit", M.undo_edit, "undo the applied change")
   for _, buf in ipairs({ b.chat, b.diff }) do
     map(buf, "terminal_log", M.terminal_log, "show the last output of the AI tool's UI")
     map(buf, "terminal_edit", function() M.edit(nil, true) end, "continue the edit session")
@@ -1100,7 +1104,7 @@ function M.ask(scope, range, opts)
     return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
   end
   if s.conv.busy then
-    return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":DifferCancel") .. ")", vim.log.levels.WARN)
+    return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")", vim.log.levels.WARN)
   end
   if scope == "repo" then
     return begin(s, { repo = true, label = "the repository" }, opts)
@@ -1193,7 +1197,7 @@ function M.ask_code(buf, range, whole, opts)
 
   local function finish(s)
     if s.conv.busy then
-      return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":DifferCancel") .. ")", vim.log.levels.WARN)
+      return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")", vim.log.levels.WARN)
     end
     local root = nav.realpath(s.root)
     if not (root and nav.within(root, abs) and abs ~= root) then
@@ -1236,7 +1240,7 @@ local function is_file(buf)
   return vim.bo[buf].buftype == "" and vim.api.nvim_buf_get_name(buf) ~= ""
 end
 
---- :DifferAsk — in the diff or the file list, about the diff; in any other buffer of a file, about
+--- :Differ ask — in the diff or the file list, about the diff; in any other buffer of a file, about
 --- its code (the selected lines, the cursor line, or with `file` the whole file).
 --- `repo` asks about the repository and its history from anywhere.
 ---@param scope "hunk"|"file"|"all"|"repo"|nil
@@ -1297,7 +1301,7 @@ function M.ask_command(scope, range, opts)
   return M.ask_code(buf, range, scope == "file", opts)
 end
 
---- :DifferTour — like :DifferAsk, but the answer is a tour through the code, shown step by step in
+--- :Differ tour — like :Differ ask, but the answer is a tour through the code, shown step by step in
 --- the code window. In the chat pane: about the code the conversation is about.
 ---@param question string? empty: open the question box (Enter sends the default question)
 ---@param range { [1]: integer, [2]: integer }?
@@ -1334,7 +1338,7 @@ function M.submit(text)
     return false
   end
   if s.conv.busy then
-    notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":DifferCancel") .. ")", vim.log.levels.WARN)
+    notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")", vim.log.levels.WARN)
     return false
   end
   local cfg = config.options
@@ -1620,7 +1624,7 @@ function M.comments_list()
     return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
   end
   if #s.comments == 0 then
-    return notify("No comments yet (" .. (config.options.keys.comment or ":DifferComment") .. " on a diff line)")
+    return notify("No comments yet (" .. (config.options.keys.comment or ":Differ comment") .. " on a diff line)")
   end
   vim.ui.select(s.comments, { prompt = "Review comments", format_item = comment_line }, function(c)
     if not c or S ~= s then
@@ -1680,7 +1684,7 @@ function M.comment_submit()
     return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
   end
   if #s.comments == 0 then
-    return notify("No comments yet (" .. (config.options.keys.comment or ":DifferComment") .. " on a diff line)")
+    return notify("No comments yet (" .. (config.options.keys.comment or ":Differ comment") .. " on a diff line)")
   end
   local ctx = { root = s.root, base = s.base }
   local targets = {
@@ -1690,7 +1694,7 @@ function M.comment_submit()
     { id = "file", label = "Save as a Markdown file" },
   }
   local function after_sent()
-    notify("Comments kept; remove them with :DifferCommentsClear")
+    notify("Comments kept; remove them with :Differ comments clear")
   end
   vim.ui.select(targets, {
     prompt = string.format("Send %d comment%s as a change request:", #s.comments, #s.comments == 1 and "" or "s"),
@@ -1703,7 +1707,7 @@ function M.comment_submit()
     end
     if t.id == "chat" then
       if s.conv.busy then
-        return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":DifferCancel") .. ")", vim.log.levels.WARN)
+        return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")", vim.log.levels.WARN)
       end
       show_chat()
       s.conv:ask({
@@ -1804,10 +1808,21 @@ function M.attach_snippets(entry)
       ed.line = edits.locate(s.root, ed)
     end
     local keys = config.options.keys
+    local beside = vim.api.nvim_get_current_tabpage() ~= s.layout.tab
+    local show = config.options.review.preview_edits and beside
     notify(
       string.format("The AI proposes %d change%s", #entry.edits, #entry.edits == 1 and "" or "s")
-        .. (keys.apply_edit and (" (chat: " .. keys.apply_edit .. " apply, " .. (keys.reject_edit or "") .. " reject)") or "")
+        .. (show and " — shown in the code"
+          or keys.open_ref and (" (" .. keys.open_ref .. " on one in the chat shows it in the code)")
+          or "")
     )
+    if show and not entry.tour then
+      vim.schedule(function()
+        if S == s then
+          M.preview_ready(entry)
+        end
+      end)
+    end
   end
   -- An ordinary question got a tour: it starts by itself beside the code, but never leaves the review.
   local in_review = vim.api.nvim_get_current_tabpage() == s.layout.tab
@@ -2059,8 +2074,9 @@ end
 
 -- Guided tours ---------------------------------------------------------------------
 
---- Take the marks and the temporary keys of the current step away.
----@param t table s.tour
+--- Take the marks and the temporary keys of the current step (of a tour or of the proposed
+--- changes shown in the code) away.
+---@param t table s.tour or s.preview
 local function leave_step(t)
   local buf, saved = t.buf, t.saved
   t.buf, t.saved = nil, nil
@@ -2068,6 +2084,7 @@ local function leave_step(t)
     return
   end
   tour.clear(buf)
+  preview.clear(buf)
   for _, m in ipairs(saved or {}) do
     pcall(vim.keymap.del, "n", m.lhs, { buffer = buf })
     if m.old then -- the buffer had its own mapping on this key
@@ -2078,16 +2095,14 @@ local function leave_step(t)
   end
 end
 
----@param t table s.tour
+--- Keys that exist only in the buffer of the current step; the buffer's own mappings on them come
+--- back when the step is left.
+---@param t table s.tour or s.preview
 ---@param buf integer
-local function step_keys(t, buf)
-  local keys = config.options.keys
+---@param list { [1]: string|false|nil, [2]: function, [3]: string }[] key, action, description
+local function step_keys(t, buf, list)
   t.buf, t.saved = buf, {}
-  for _, m in ipairs({
-    { keys.tour_next, function() M.tour_step(1) end, "next step of the tour" },
-    { keys.tour_prev, function() M.tour_step(-1) end, "previous step of the tour" },
-    { keys.tour_end, function() M.tour_end() end, "end the tour" },
-  }) do
+  for _, m in ipairs(list) do
     if m[1] then
       local old = vim.api.nvim_buf_call(buf, function()
         return vim.fn.maparg(m[1], "n", false, true)
@@ -2117,6 +2132,7 @@ function M.tour_goto(entry, i)
   if not step then
     return
   end
+  M.preview_end()
   if s.tour then
     leave_step(s.tour)
     s.tour.entry.tour_at = nil
@@ -2140,12 +2156,16 @@ function M.tour_goto(entry, i)
         end
       end
       tour.draw(win, step, i, #entry.tour, table.concat(hint, " · "))
-      step_keys(s.tour, vim.api.nvim_win_get_buf(win))
+      step_keys(s.tour, vim.api.nvim_win_get_buf(win), {
+        { keys.tour_next, function() M.tour_step(1) end, "next step of the tour" },
+        { keys.tour_prev, function() M.tour_step(-1) end, "previous step of the tour" },
+        { keys.tour_end, function() M.tour_end() end, "end the tour" },
+      })
     end
   else
     notify(
       ("Step %d: %s"):format(i, err == "outside" and ("refused, " .. step.file .. " is outside the repository") or ("file not found: " .. step.file))
-        .. " (:DifferTourNext goes on)",
+        .. " (:Differ tour next goes on)",
       vim.log.levels.WARN
     )
   end
@@ -2175,14 +2195,14 @@ function M.tour_ready(entry)
     M.tour_end()
   end
   s.tour = { entry = entry, step = 0 }
-  notify("The tour is ready: :DifferTourNext starts it")
+  notify("The tour is ready: :Differ tour next starts it")
 end
 
 ---@param dir 1|-1
 function M.tour_step(dir)
   local s = M.get()
   if not s then
-    return notify("No tour (start one with :DifferTour)")
+    return notify("No tour (start one with :Differ tour)")
   end
   local t = s.tour
   if not t then -- the last tour of the conversation, from its start
@@ -2191,7 +2211,7 @@ function M.tour_step(dir)
         return M.tour_goto(s.conv.entries[i], 1)
       end
     end
-    return notify("No tour (start one with :DifferTour)")
+    return notify("No tour (start one with :Differ tour)")
   end
   local i = t.step + dir
   if i < 1 then
@@ -2211,6 +2231,132 @@ function M.tour_end()
   t.entry.tour_at = nil
   S.tour = nil
   render_chat()
+end
+
+-- Proposed changes shown in the code ---------------------------------------------
+
+--- Show a proposed change of an answer in the code window: the lines it replaces are marked and
+--- the new text sits under them. In that buffer the edit keys apply, reject or undo it, and the tour
+--- keys move between the proposals of the answer.
+---@param entry DifferEntry
+---@param i integer
+function M.preview_goto(entry, i)
+  local s = M.get()
+  local ed = s and entry.edits and entry.edits[i]
+  if not ed then
+    return
+  end
+  M.tour_end()
+  if s.preview then
+    leave_step(s.preview)
+  end
+  s.preview = { entry = entry, idx = i }
+  local target, err = edits.target(s.root, ed)
+  if not target then
+    notify(("Change %d: %s"):format(i, err), vim.log.levels.WARN)
+    return render_chat()
+  end
+  local line
+  if ed.state == "applied" then
+    line = ed.line
+  elseif ed.state ~= "rejected" then
+    line = edits.locate(s.root, ed)
+    ed.line = line or ed.line
+  else
+    line = ed.line
+  end
+  go_to_code()
+  local win = open_beside(target.abs, line or 1, nil, true)
+  if not win then
+    return render_chat()
+  end
+  local keys = config.options.keys
+  preview.draw(win, ed, line, i, #entry.edits, preview.hint(ed, i, #entry.edits))
+  step_keys(s.preview, vim.api.nvim_win_get_buf(win), {
+    { keys.apply_edit, function() M.apply_edit() end, "apply the proposed change" },
+    { keys.reject_edit, function() M.reject_edit() end, "reject the proposed change" },
+    { keys.undo_edit, function() M.undo_edit() end, "undo the applied change" },
+    { keys.tour_next, function() M.preview_step(1) end, "next proposed change" },
+    { keys.tour_prev, function() M.preview_step(-1) end, "previous proposed change" },
+    { keys.tour_end, function() M.preview_end() end, "stop showing the proposed changes" },
+  })
+  render_chat()
+end
+
+---@param dir 1|-1
+function M.preview_step(dir)
+  local p = S and S.preview
+  if not p then
+    return notify("No proposed changes are shown")
+  end
+  local i = p.idx + dir
+  if i < 1 then
+    return notify("This is the first change")
+  elseif i > #p.entry.edits then
+    return notify("This was the last change")
+  end
+  M.preview_goto(p.entry, i)
+end
+
+function M.preview_end()
+  local p = S and S.preview
+  if not p then
+    return
+  end
+  leave_step(p)
+  S.preview = nil
+  render_chat()
+end
+
+--- :Differ changes — show the latest proposed changes in the code, from the first one still waiting.
+function M.preview_last()
+  local s = M.get()
+  if not s then
+    return notify("No proposed changes (ask for a change first)")
+  end
+  for i = #s.conv.entries, 1, -1 do
+    local e = s.conv.entries[i]
+    if e.edits and #e.edits > 0 then
+      for j, ed in ipairs(e.edits) do
+        if ed.state == "pending" or ed.state == "failed" then
+          return M.preview_goto(e, j)
+        end
+      end
+      return M.preview_goto(e, 1)
+    end
+  end
+  notify("No proposed changes (ask for a change first)")
+end
+
+--- After a proposal was handled in the code: on to the next one still waiting, or show the result.
+---@param p table s.preview
+local function preview_next_pending(p)
+  local list = p.entry.edits
+  for k = 1, #list do
+    local j = (p.idx + k - 1) % #list + 1
+    if list[j].state == "pending" then
+      return M.preview_goto(p.entry, j)
+    end
+  end
+  M.preview_goto(p.entry, p.idx)
+  local undo = config.options.keys.undo_edit
+  notify("All proposed changes are handled" .. (undo and (" (" .. undo .. " on an applied one undoes it)") or ""))
+end
+
+--- An answer proposed changes: show the first one in the code, unless the user is busy elsewhere.
+---@param entry DifferEntry
+function M.preview_ready(entry)
+  local s = M.get()
+  if not (s and entry.edits) then
+    return
+  end
+  local here = vim.api.nvim_get_current_tabpage()
+  local chat = s.layout.wins.chat
+  -- beside the code only: in the review tab the changes wait in the chat (<CR> shows one)
+  local near = here ~= s.layout.tab and win_ok(chat) and vim.api.nvim_win_get_tabpage(chat) == here
+  if near and vim.fn.mode() == "n" and vim.fn.getcmdwintype() == "" then
+    M.preview_goto(entry, 1)
+  end
 end
 
 --- Go where a link in the chat points: a step of a tour, or a code location.
@@ -2334,6 +2480,10 @@ function M.open_ref()
     return
   end
   local pos = vim.api.nvim_win_get_cursor(s.layout.wins.chat)
+  local at = chat_ui.edit_at(s.layout.bufs.chat, pos[1])
+  if at and s.conv.entries[at.entry] then
+    return M.preview_goto(s.conv.entries[at.entry], at.edit)
+  end
   local link = chat_ui.link_at(s.layout.bufs.chat, pos[1], pos[2])
   if not link then
     return notify("No code location on this line")
@@ -2381,12 +2531,12 @@ function M.terminal(opts)
   local win = s.layout.wins.chat
   local prev_width = vim.api.nvim_win_get_width(win)
   local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].bufhidden = "hide" -- the output is kept after Claude Code exits (:DifferTerminalLog)
+  vim.bo[buf].bufhidden = "hide" -- the output is kept after Claude Code exits (:Differ log)
   vim.api.nvim_win_set_buf(win, buf)
   vim.api.nvim_win_set_width(win, math.max(prev_width, math.floor(vim.o.columns * 0.55)))
   vim.wo[win].winbar = ""
 
-  ---@param keep boolean keep the buffer (its output) for :DifferTerminalLog
+  ---@param keep boolean keep the buffer (its output) for :Differ log
   local function restore(keep)
     if S ~= s then
       if vim.api.nvim_buf_is_valid(buf) then
@@ -2558,7 +2708,12 @@ end
 ---@param s table session
 ---@return DifferEdit? edit
 ---@return DifferEntry? entry
+---@return boolean? shown the edit shown in the code (the cursor is in its buffer)
 local function edit_under_cursor(s)
+  local p = s.preview
+  if p and p.buf == vim.api.nvim_get_current_buf() then
+    return p.entry.edits[p.idx], p.entry, true
+  end
   if not win_ok(s.layout.wins.chat) then
     return nil
   end
@@ -2582,30 +2737,84 @@ local function apply_one(s, ed)
   return ok
 end
 
---- Apply the proposed edit under the cursor (chat pane). A failed one can be tried again.
+--- Draw the proposed change shown in the code again (after it was handled from the chat), without
+--- moving the cursor.
+---@param s table session
+local function redraw_preview(s)
+  local p = s.preview
+  if not (p and p.buf and vim.api.nvim_buf_is_valid(p.buf)) then
+    return
+  end
+  local win = vim.fn.bufwinid(p.buf)
+  if win == -1 then
+    return
+  end
+  local ed = p.entry.edits[p.idx]
+  local line = ed.state == "pending" and edits.locate(s.root, ed) or ed.line
+  local view = vim.fn.getcurpos(win)
+  preview.draw(win, ed, line, p.idx, #p.entry.edits, preview.hint(ed, p.idx, #p.entry.edits))
+  if win ~= vim.api.nvim_get_current_win() then
+    pcall(vim.api.nvim_win_set_cursor, win, { view[2], view[3] - 1 })
+  end
+end
+
+--- Apply the proposed edit under the cursor (chat pane), or the one shown in the code. A failed one
+--- can be tried again.
 function M.apply_edit()
   local s = M.get()
   if not s then
     return
   end
-  local ed = edit_under_cursor(s)
+  local ed, _, shown = edit_under_cursor(s)
   if not ed then
     return notify("No proposed change on this line")
   end
   if ed.state == "applied" then
-    return notify("Already applied")
+    return notify("Already applied" .. (config.options.keys.undo_edit and (" (" .. config.options.keys.undo_edit .. " undoes it)") or ""))
   end
-  if apply_one(s, ed) then
+  local ok = apply_one(s, ed)
+  if ok then
     notify("Applied the change to " .. ed.file .. ":" .. ed.line)
   else
     notify(ed.error, vim.log.levels.WARN)
   end
   render_chat()
   M.refresh()
+  if shown and ok then
+    preview_next_pending(s.preview)
+  else
+    redraw_preview(s)
+  end
 end
 
---- Reject the proposed edit under the cursor (chat pane).
+--- Reject the proposed edit under the cursor (chat pane), or the one shown in the code.
 function M.reject_edit()
+  local s = M.get()
+  if not s then
+    return
+  end
+  local ed, _, shown = edit_under_cursor(s)
+  if not ed then
+    return notify("No proposed change on this line")
+  end
+  if ed.state == "applied" then
+    local undo = config.options.keys.undo_edit
+    return notify("Already applied; " .. (undo and (undo .. " undoes it") or "undo it in the file (or with git)"), vim.log.levels.WARN)
+  end
+  ed.state, ed.error = "rejected", nil
+  s.edit_events = s.edit_events or {}
+  table.insert(s.edit_events, { file = ed.file, state = "rejected" })
+  render_chat()
+  if shown then
+    preview_next_pending(s.preview)
+  else
+    redraw_preview(s)
+  end
+end
+
+--- Undo an applied change (under the cursor in the chat, or shown in the code): the file gets the
+--- text it had before, if nothing changed it since. The proposal can then be applied again.
+function M.undo_edit()
   local s = M.get()
   if not s then
     return
@@ -2614,13 +2823,21 @@ function M.reject_edit()
   if not ed then
     return notify("No proposed change on this line")
   end
-  if ed.state == "applied" then
-    return notify("Already applied; undo it in the file (or with git)", vim.log.levels.WARN)
+  if ed.state ~= "applied" then
+    return notify("This change is not applied")
   end
-  ed.state, ed.error = "rejected", nil
+  local ok, err = edits.revert(ed)
+  if not ok then
+    return notify(err, vim.log.levels.WARN)
+  end
+  ed.state, ed.error = "pending", nil
+  ed.line = edits.locate(s.root, ed) or ed.line
   s.edit_events = s.edit_events or {}
-  table.insert(s.edit_events, { file = ed.file, state = "rejected" })
+  table.insert(s.edit_events, { file = ed.file, state = "undone" })
+  notify("Undid the change to " .. ed.file)
   render_chat()
+  M.refresh()
+  redraw_preview(s)
 end
 
 --- Apply every pending change of the answer under the cursor (the last answer with changes
@@ -2663,6 +2880,7 @@ function M.apply_all_edits()
   )
   render_chat()
   M.refresh()
+  redraw_preview(s)
 end
 
 --- Open the review UI (or focus it if it is already open).

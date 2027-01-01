@@ -1039,7 +1039,7 @@ describe("review session (headless UI)", function()
     it("shows a proposal with its diff and applies it", function()
       local S = open_with_edits({ { file = "a.lua", old_string = "ONE\n", new_string = "UNO\n", description = "rename" } })
       local chat = table.concat(buf_lines(S.layout.bufs.chat), "\n")
-      assert.is_truthy(chat:find("Proposed changes  ga apply · gr reject · gA apply all", 1, true))
+      assert.is_truthy(chat:find("Proposed changes  <CR> show in code · ga apply · gr reject · gA apply all · gu undo", 1, true))
       assert.is_truthy(chat:find("✎ a.lua:1  pending", 1, true))
       assert.is_truthy(chat:find("  - ONE\n  + UNO", 1, true))
       assert.are.equal("ONE", file("a.lua"):sub(1, 3)) -- nothing written yet
@@ -1089,6 +1089,37 @@ describe("review session (headless UI)", function()
       local chat = table.concat(buf_lines(S.layout.bufs.chat), "\n")
       assert.is_truthy(chat:find("✎ b.lua  ⚠ failed\n  ⚠ the text to replace is no longer in b.lua", 1, true))
       assert.is_truthy(chat:find("✎ d/new.lua:1 (new file)  ✓ applied", 1, true))
+    end)
+
+    it("undoes an applied change from the chat, and it can be applied again", function()
+      local S = open_with_edits({ { file = "a.lua", old_string = "ONE\n", new_string = "UNO\n" } })
+      cursor_on(S, "✎ a.lua")
+      session.apply_edit()
+      assert.are.equal("UNO", file("a.lua"):sub(1, 3))
+      cursor_on(S, "✎ a.lua")
+      session.undo_edit()
+      assert.are.equal("ONE", file("a.lua"):sub(1, 3))
+      assert.is_truthy(table.concat(buf_lines(S.layout.bufs.chat), "\n"):find("✎ a.lua:1  pending", 1, true))
+      cursor_on(S, "✎ a.lua")
+      session.apply_edit()
+      assert.are.equal("UNO", file("a.lua"):sub(1, 3))
+      session.ask_followup()
+      assert.is_true(session.submit("ok"))
+      local sent = S.conv.adapter.requests[#S.conv.adapter.requests].prompt
+      assert.is_truthy(sent:find("- a.lua: applied, then undone", 1, true))
+    end)
+
+    it("<CR> on a proposal shows it in the code, beside the chat", function()
+      local S = open_with_edits({ { file = "a.lua", old_string = "FIFTEEN", new_string = "15" } })
+      cursor_on(S, "✎ a.lua")
+      session.open_ref()
+      assert.is_not_nil(S.preview)
+      local buf = vim.api.nvim_get_current_buf()
+      assert.are.equal(dir .. "/a.lua", vim.api.nvim_buf_get_name(buf))
+      assert.are.equal(15, vim.api.nvim_win_get_cursor(0)[1])
+      assert.are.equal("FIFTEEN", file("a.lua"):match("FIFTEEN")) -- nothing written
+      session.preview_end()
+      assert.are.same({}, vim.api.nvim_buf_get_extmarks(buf, require("differ.review.preview").ns, 0, -1, {}))
     end)
 
     it("does nothing on lines without a proposal", function()
@@ -2289,6 +2320,93 @@ describe("review session (headless UI)", function()
       end)
     end)
 
+    describe("proposed changes shown in the code", function()
+      local pns = require("differ.review.preview").ns
+      local function shown(buf)
+        local text = {}
+        for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, pns, 0, -1, { details = true })) do
+          for _, l in ipairs(m[4].virt_lines or {}) do
+            for _, chunk in ipairs(l) do
+              text[#text + 1] = chunk[1]
+            end
+          end
+        end
+        return table.concat(text, "|")
+      end
+      local function read_file(name)
+        return table.concat(vim.fn.readfile(dir .. "/" .. name), "\n")
+      end
+      local function press(keys)
+        vim.api.nvim_feedkeys(vim.keycode(keys), "mtx", false)
+      end
+      local function propose(proposed, opts)
+        config.setup(vim.tbl_deep_extend("force", { ai = { provider = "mock" } }, opts or {}))
+        vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/a.lua"))
+        vim.cmd("silent! only")
+        local code = vim.api.nvim_get_current_win()
+        vim.cmd("2DifferAsk")
+        wait(function()
+          return session.get() ~= nil and session.get().pending ~= nil
+        end)
+        local S = session.get()
+        S.conv.adapter.opts.response = function()
+          return { message = "Here.", references = {}, edits = proposed }
+        end
+        assert.is_true(session.submit("change it"))
+        vim.cmd("stopinsert")
+        idle(S, 2)
+        vim.wait(100)
+        return S, code
+      end
+      local TWO = {
+        { file = "a.lua", old_string = "2\n3\n", new_string = "two\nthree\n", description = "spell out" },
+        { file = "b.lua", old_string = "x\n", new_string = "y\n" },
+      }
+
+      it("shows the first change in the code as soon as it arrives, without writing anything", function()
+        local S, code = propose(TWO)
+        assert.is_not_nil(S.preview)
+        local a = vim.api.nvim_win_get_buf(code)
+        assert.are.equal(a, S.preview.buf)
+        assert.are.equal(2, vim.api.nvim_win_get_cursor(code)[1])
+        local text = shown(a)
+        assert.is_truthy(text:find("✎ 1/2  proposed", 1, true))
+        assert.is_truthy(text:find("spell out", 1, true))
+        assert.is_truthy(text:find("+ two|  │ |+ three", 1, true))
+        assert.is_truthy(text:find("ga apply · gr reject · <CR> next · q close", 1, true))
+        assert.is_truthy(read_file("a.lua"):find("^ONE\n2\n3\n"))
+      end)
+
+      it("ga applies it there and goes on to the next change; gu undoes; q leaves nothing behind", function()
+        local S, code = propose(TWO)
+        vim.api.nvim_set_current_win(code)
+        press("ga")
+        assert.is_truthy(read_file("a.lua"):find("^ONE\ntwo\nthree\n"))
+        local b = vim.api.nvim_get_current_buf()
+        assert.are.equal(dir .. "/b.lua", vim.api.nvim_buf_get_name(b))
+        assert.is_truthy(shown(b):find("✎ 2/2  proposed", 1, true))
+        press("gr") -- the last one: rejected, and every change is handled
+        assert.are.equal("x", read_file("b.lua"))
+        assert.is_truthy(shown(b):find("rejected", 1, true))
+        press("<BS>")
+        local a = vim.api.nvim_get_current_buf()
+        assert.is_truthy(shown(a):find("✎ 1/2  ✓ applied", 1, true))
+        assert.is_truthy(shown(a):find("gu undo", 1, true))
+        press("gu")
+        assert.is_truthy(read_file("a.lua"):find("^ONE\n2\n3\n"))
+        assert.is_truthy(shown(a):find("✎ 1/2  proposed", 1, true))
+        press("q")
+        assert.is_nil(S.preview)
+        assert.are.same({}, vim.api.nvim_buf_get_extmarks(a, pns, 0, -1, {}))
+        assert.are.equal("", vim.fn.maparg("ga", "n", false, true).lhs or "") -- the temporary keys are gone
+      end)
+
+      it("preview_edits = false leaves the changes in the chat", function()
+        local S = propose(TWO, { review = { preview_edits = false } })
+        assert.is_nil(S.preview)
+      end)
+    end)
+
     describe("tour", function()
       local function open_tour(cmd, steps)
         config.setup({ ai = { provider = "mock" } })
@@ -2576,6 +2694,126 @@ describe("review session (headless UI)", function()
       assert.is_nil(S.pending)
       assert.is_truthy(msgs[1]:find("excluded", 1, true))
       assert.is_truthy(msgs[2]:find("outside the repository", 1, true))
+    end)
+  end)
+
+  describe(":Differ commit", function()
+    local commit = require("differ.review.commit")
+    local saved = {}
+    local ident = { GIT_AUTHOR_NAME = "t", GIT_AUTHOR_EMAIL = "t@t", GIT_COMMITTER_NAME = "t", GIT_COMMITTER_EMAIL = "t@t" }
+    before_each(function()
+      for k, v in pairs(ident) do
+        saved[k] = vim.env[k]
+        vim.env[k] = v
+      end
+    end)
+    after_each(function()
+      commit.close()
+      for k in pairs(ident) do
+        vim.env[k] = saved[k]
+      end
+    end)
+
+    it("drafts the message from the conversation and the staged diff; :w commits", function()
+      local seen
+      config.setup({ ai = { provider = "mock", mock = { response = function(req)
+        seen = req.prompt
+        return { message = "```\nfix: refund the card\n\nBecause the order failed.\n```", references = {} }
+      end } } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil and #session.get().files > 0
+      end)
+      local S = session.get()
+      table.insert(S.conv.entries, { role = "user", text = "why is the card not refunded?" })
+      table.insert(S.conv.entries, { role = "ai", text = "…", done = true, references = {},
+        edits = { { file = "a.lua", old = "1", new = "ONE", description = "refund on failure", state = "applied" },
+                  { file = "b.lua", old = "x", new = "y", state = "rejected" } } })
+      h.git(dir, "add", "a.lua")
+      vim.cmd("Differ commit")
+      local buf = commit.current.buf
+      wait(function()
+        return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == "fix: refund the card"
+      end, "no draft")
+      assert.is_truthy(seen:find("asked: why is the card not refunded?", 1, true))
+      assert.is_truthy(seen:find("proposed change to a.lua (applied): refund on failure", 1, true))
+      assert.is_truthy(seen:find("proposed change to b.lua (rejected)", 1, true))
+      assert.is_truthy(seen:find("+FIFTEEN", 1, true)) -- the staged diff
+      assert.is_falsy(seen:find("+new", 1, true)) -- c.lua is not staged
+      assert.is_truthy(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"):find("#   a.lua", 1, true))
+      vim.api.nvim_buf_call(buf, function()
+        vim.cmd("write")
+      end)
+      assert.is_nil(commit.current)
+      assert.are.equal("fix: refund the card\n\nBecause the order failed.",
+        vim.trim(h.git(dir, "log", "-1", "--format=%B")))
+      assert.are.equal("", vim.trim(h.git(dir, "diff", "--cached", "--name-only")))
+    end)
+
+    it("commit all stages everything; q cancels; nothing staged is reported", function()
+      config.setup({ ai = { provider = "mock", mock = { response = function()
+        return { message = "chore: all", references = {} }
+      end } } })
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m) msgs[#msgs + 1] = m end
+      vim.cmd("Differ commit")
+      assert.is_truthy(msgs[#msgs]:find("Nothing is staged", 1, true))
+      vim.cmd("Differ commit all")
+      local buf = commit.current.buf
+      vim.api.nvim_buf_call(buf, function() vim.cmd("normal q") end)
+      assert.is_nil(commit.current)
+      assert.is_truthy(msgs[#msgs]:find("Nothing was committed", 1, true))
+      vim.cmd("Differ commit all")
+      buf = commit.current.buf
+      wait(function()
+        return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == "chore: all"
+      end)
+      vim.api.nvim_buf_call(buf, function() vim.cmd("write") end)
+      vim.notify = orig
+      assert.are.equal("chore: all", vim.trim(h.git(dir, "log", "-1", "--format=%s")))
+      assert.are.equal("", vim.trim(h.git(dir, "status", "--porcelain")))
+    end)
+
+    it("cleans the answer and reads the message without comment lines", function()
+      assert.are.equal("feat: x", commit.clean('"feat: x"'))
+      assert.are.equal("a\n\nb", commit.message({ "", "a", "", "b", "", "# comment", "#   f" }))
+    end)
+  end)
+
+  describe("lazygit", function()
+    local LAZYGIT = vim.fn.fnamemodify("tests/fixtures/fake-lazygit.sh", ":p")
+
+    it("opens in a float in the repository, and the review is read again when it exits", function()
+      local args = vim.fn.tempname()
+      vim.env.FAKE_ARGS_FILE = args
+      config.setup({ ai = { provider = "mock" }, lazygit = { cmd = LAZYGIT } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil and #session.get().files > 0
+      end)
+      local S = session.get()
+      local wins = #vim.api.nvim_list_wins()
+      vim.cmd("Differ lazygit log")
+      wait(function()
+        return require("differ.lazygit").current == nil
+      end, "lazygit did not exit")
+      vim.env.FAKE_ARGS_FILE = nil
+      assert.are.equal(wins, #vim.api.nvim_list_wins()) -- the float is gone
+      local rec = vim.fn.readfile(args)
+      assert.are.equal(vim.uv.fs_realpath(dir), vim.uv.fs_realpath(rec[1]))
+      assert.are.equal("log", rec[2])
+      wait(function()
+        return #S.files == 0
+      end, "the review was not read again after the commit")
+    end)
+
+    it("says so when lazygit is not installed", function()
+      config.setup({ lazygit = { cmd = "no-such-lazygit" } })
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m) msgs[#msgs + 1] = m end
+      vim.cmd("Differ lazygit")
+      vim.notify = orig
+      assert.is_truthy(msgs[1]:find("no-such-lazygit is not installed", 1, true))
     end)
   end)
 

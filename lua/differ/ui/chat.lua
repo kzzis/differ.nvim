@@ -398,7 +398,13 @@ function M.render(conv, keys, opts)
         push("")
         local title = "Proposed changes"
         local hint = {}
-        for _, k in ipairs({ { keys.apply_edit, "apply" }, { keys.reject_edit, "reject" }, { keys.apply_all_edits, "apply all" } }) do
+        for _, k in ipairs({
+          { keys.open_ref, "show in code" },
+          { keys.apply_edit, "apply" },
+          { keys.reject_edit, "reject" },
+          { keys.apply_all_edits, "apply all" },
+          { keys.undo_edit, "undo" },
+        }) do
           if k[1] then
             hint[#hint + 1] = k[1] .. " " .. k[2]
           end
