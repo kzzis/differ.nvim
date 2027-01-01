@@ -1,3 +1,4 @@
+local compat = require("differ.compat")
 local config = require("differ.config")
 local git = require("differ.git")
 local layout = require("differ.ui.layout")
@@ -2178,7 +2179,7 @@ end
 ---@return integer? win
 local function open_beside(abs, line, end_line, quiet)
   local s = S
-  local win = s.side.win
+  local win = s.side.win ---@type integer?
   local here = vim.api.nvim_get_current_tabpage()
   if
     not (
@@ -2187,11 +2188,17 @@ local function open_beside(abs, line, end_line, quiet)
       and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == ""
     )
   then
-    win = vim.iter(vim.api.nvim_tabpage_list_wins(here)):find(function(w)
-      return not layout.pane_of(s.layout, w)
+    win = nil
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(here)) do
+      if
+        not layout.pane_of(s.layout, w)
         and vim.api.nvim_win_get_config(w).relative == ""
         and vim.bo[vim.api.nvim_win_get_buf(w)].buftype == ""
-    end)
+      then
+        win = w
+        break
+      end
+    end
     if not win then -- a start screen alone beside the chat gives way to the code
       local others = vim.tbl_filter(function(w)
         return not layout.pane_of(s.layout, w) and vim.api.nvim_win_get_config(w).relative == ""
@@ -2215,7 +2222,7 @@ local function open_beside(abs, line, end_line, quiet)
     end
   else
     win = vim.api.nvim_open_win(buf, true, { split = "left", win = s.layout.wins.chat })
-    vim.api.nvim_win_set_width(s.layout.wins.chat, layout.widths(config.options, vim.o.columns).chat)
+    compat.set_width(s.layout.wins.chat, layout.widths(config.options, vim.o.columns).chat)
   end
   s.side.win = win
   vim.api.nvim_win_set_cursor(win, { nav.clamp_line(line, vim.api.nvim_buf_line_count(buf)), 0 })
@@ -2750,7 +2757,7 @@ function M.terminal(opts)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "hide" -- the output is kept after Claude Code exits (:Differ log)
   vim.api.nvim_win_set_buf(win, buf)
-  vim.api.nvim_win_set_width(win, math.max(prev_width, math.floor(vim.o.columns * 0.55)))
+  compat.set_width(win, math.max(prev_width, math.floor(vim.o.columns * 0.55)))
   vim.wo[win].winbar = ""
 
   ---@param keep boolean keep the buffer (its output) for :Differ log
@@ -2765,7 +2772,7 @@ function M.terminal(opts)
     if win_ok(s.layout.wins.chat) then
       vim.api.nvim_win_set_buf(s.layout.wins.chat, s.layout.bufs.chat)
       layout.style_chat(s.layout.wins.chat)
-      vim.api.nvim_win_set_width(s.layout.wins.chat, prev_width)
+      compat.set_width(s.layout.wins.chat, prev_width)
       layout.open_input(s.layout)
     end
     if keep and vim.api.nvim_buf_is_valid(buf) then
@@ -2871,7 +2878,7 @@ function M.terminal_log()
   local prev_width = vim.api.nvim_win_get_width(win)
   layout.close_input(s.layout)
   vim.api.nvim_win_set_buf(win, buf)
-  vim.api.nvim_win_set_width(win, math.max(prev_width, math.floor(vim.o.columns * 0.55)))
+  compat.set_width(win, math.max(prev_width, math.floor(vim.o.columns * 0.55)))
   vim.wo[win].winbar = "%#DifferMeta# ◂ q back to the chat %*  " .. product() .. " output"
   s.log_view = { prev_width = prev_width, buf = buf }
   for _, lhs in ipairs({ "q", "<BS>" }) do
@@ -2902,7 +2909,7 @@ function M.terminal_log_close()
   if win_ok(s.layout.wins.chat) then
     vim.api.nvim_win_set_buf(s.layout.wins.chat, s.layout.bufs.chat)
     layout.style_chat(s.layout.wins.chat)
-    vim.api.nvim_win_set_width(s.layout.wins.chat, v.prev_width)
+    compat.set_width(s.layout.wins.chat, v.prev_width)
     layout.open_input(s.layout)
   end
   render_chat()
