@@ -51,7 +51,11 @@ selection) works where it makes sense.
                                 conversation (questions, applied / rejected
                                 / undone proposals, comments). Edit it; `:w`
                                 commits, `q` cancels (`<leader>dm`,
-                                `keys.commit`).
+                                `keys.commit`). If what would be committed
+                                is no longer what the message was written
+                                for (a file written or staged meanwhile),
+                                nothing is committed: the window shows the
+                                files as they are now; `:w` again commits.
 :Differ lazygit [args]          lazygit in a floating window, in the
                                 repository; the review is read again when
                                 it exits (`<leader>dg` in differ's panes,

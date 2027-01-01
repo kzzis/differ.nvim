@@ -32,7 +32,8 @@ The first release.
   chat, or `:Differ changes`, shows it there (`review.preview_edits`).
 - `gu` (`keys.undo_edit`) undoes an applied change, while the file is as applying left it.
 - `:Differ commit [all]`: the AI drafts the commit message from the staged diff and the review conversation
-  (questions, applied / rejected / undone proposals, comments); `:w` commits (`keys.commit`, `<leader>dm`).
+  (questions, applied / rejected / undone proposals, comments); `:w` commits (`keys.commit`, `<leader>dm`) — only
+  what the message was written for: changes made meanwhile stop the commit until you look again.
 - `:Differ lazygit [args]`: lazygit in a floating window; the review is read again when it exits
   (`keys.lazygit`, `<leader>dg`, option `lazygit`).
 - `:checkhealth differ`.

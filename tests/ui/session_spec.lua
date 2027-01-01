@@ -2855,6 +2855,108 @@ describe("review session (headless UI)", function()
       assert.are.equal("", vim.trim(h.git(dir, "status", "--porcelain")))
     end)
 
+    -- a mock AI; the returned function waits for its draft (a change can be made before that)
+    local function held_mock()
+      config.setup({
+        ai = {
+          provider = "mock",
+          mock = {
+            response = function()
+              return { message = "chore: the reviewed changes", references = {} }
+            end,
+            delay_ms = 0,
+          },
+        },
+      })
+      return function(buf)
+        wait(function()
+          return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == "chore: the reviewed changes"
+        end, "no draft")
+      end,
+        release
+    end
+
+    local function write_buf(buf)
+      vim.api.nvim_buf_call(buf, function()
+        vim.cmd("write")
+      end)
+    end
+
+    local function capture()
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
+      return msgs, function()
+        vim.notify = orig
+      end
+    end
+
+    it("commit all: a file written while the message was drafted stops the commit, then :w again commits", function()
+      local drafted = held_mock()
+      local head = vim.trim(h.git(dir, "rev-parse", "HEAD"))
+      vim.cmd("Differ commit all")
+      local buf = commit.current.buf
+      -- the agent writes another file before the message is committed
+      h.write(dir, "agent.lua", "written meanwhile\n")
+      drafted(buf)
+      local msgs, restore = capture()
+      write_buf(buf)
+      restore()
+      assert.are.equal(head, vim.trim(h.git(dir, "rev-parse", "HEAD"))) -- nothing was committed
+      assert.is_truthy(msgs[#msgs]:find("nothing was committed", 1, true))
+      assert.is_truthy(msgs[#msgs]:find("added: agent.lua", 1, true))
+      local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+      assert.is_truthy(text:find("chore: the reviewed changes", 1, true)) -- the message is kept
+      assert.is_truthy(text:find("⚠", 1, true))
+      assert.is_truthy(text:find("#   agent.lua", 1, true)) -- the file list shows it now
+      -- looked at again: :w commits what is shown
+      write_buf(buf)
+      assert.is_nil(commit.current)
+      assert.is_truthy(h.git(dir, "show", "--name-only", "--format=", "HEAD"):find("agent.lua", 1, true))
+    end)
+
+    it("commit all: changed content of a listed file stops the commit too", function()
+      local drafted = held_mock()
+      local head = vim.trim(h.git(dir, "rev-parse", "HEAD"))
+      vim.cmd("Differ commit all")
+      local buf = commit.current.buf
+      drafted(buf)
+      h.write(dir, "c.lua", "rewritten by the agent\n")
+      local msgs, restore = capture()
+      write_buf(buf)
+      restore()
+      assert.are.equal(head, vim.trim(h.git(dir, "rev-parse", "HEAD")))
+      assert.is_truthy(msgs[#msgs]:find("the content of the files changed", 1, true))
+    end)
+
+    it("staged only: a change to the index while drafting stops the commit", function()
+      local drafted = held_mock()
+      h.git(dir, "add", "a.lua")
+      local head = vim.trim(h.git(dir, "rev-parse", "HEAD"))
+      vim.cmd("Differ commit")
+      local buf = commit.current.buf
+      drafted(buf)
+      h.git(dir, "add", "c.lua") -- staged elsewhere (lazygit, a shell) meanwhile
+      local msgs, restore = capture()
+      write_buf(buf)
+      restore()
+      assert.are.equal(head, vim.trim(h.git(dir, "rev-parse", "HEAD")))
+      assert.is_truthy(msgs[#msgs]:find("added: c.lua", 1, true))
+    end)
+
+    it("commit all commits the tree that was checked (no git add of the working tree at :w)", function()
+      local drafted = held_mock()
+      vim.cmd("Differ commit all")
+      local buf = commit.current.buf
+      drafted(buf)
+      local snap = commit.snapshot(dir, true)
+      assert.are.same(commit.current.snapshot, snap)
+      -- the commit is made from the snapshot's tree: no git add of the working tree at :w
+      write_buf(buf)
+      assert.are.equal(snap.tree, vim.trim(h.git(dir, "rev-parse", "HEAD^{tree}")))
+    end)
+
     it("cleans the answer and reads the message without comment lines", function()
       assert.are.equal("feat: x", commit.clean('"feat: x"'))
       assert.are.equal("a\n\nb", commit.message({ "", "a", "", "b", "", "# comment", "#   f" }))

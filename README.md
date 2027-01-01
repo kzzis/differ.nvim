@@ -253,7 +253,7 @@ Only the Claude Code option edits anything.
 
 ### AI-written commit messages
 
-`:Differ commit` (`<leader>dm` in differ's panes) has the AI draft the commit message for the staged changes. Unlike tools that only look at the diff, it also reads **the review conversation**: what you asked, which proposed changes you applied, rejected or undid, and your review comments — so the message can say *why*, in the style of your recent commits. The draft opens in a small window: edit it, `:w` commits, `q` cancels. Nothing is committed until you write it. `:Differ commit all` commits every change (unstaged and untracked too). Files in `ai.exclude` are named but their diff is not sent.
+`:Differ commit` (`<leader>dm` in differ's panes) has the AI draft the commit message for the staged changes. Unlike tools that only look at the diff, it also reads **the review conversation**: what you asked, which proposed changes you applied, rejected or undid, and your review comments — so the message can say *why*, in the style of your recent commits. The draft opens in a small window: edit it, `:w` commits, `q` cancels. Nothing is committed until you write it. `:Differ commit all` commits every change (unstaged and untracked too). If the changes are not the ones the message was written for when you `:w` — the agent wrote another file meanwhile, or something was staged elsewhere — nothing is committed: the window lists the files as they are now, and `:w` again commits them. Files in `ai.exclude` are named but their diff is not sent.
 
 ### Commit with lazygit
 
