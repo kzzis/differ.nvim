@@ -399,3 +399,54 @@ describe("ui.chat: wrapping CJK text", function()
     vim.api.nvim_win_close(win, true)
   end)
 end)
+
+describe("ui.chat: code is shown as it is", function()
+  it("keeps proposed changes out of the Markdown highlighting, so backticks stay visible", function()
+    local buf = vim.api.nvim_create_buf(false, true)
+    if not pcall(vim.treesitter.start, buf, "markdown") then
+      return pending("markdown parser not available")
+    end
+    local win = vim.api.nvim_open_win(buf, false, { split = "right" })
+    vim.wo[win].conceallevel = 2
+    local conv = {
+      entries = {
+        {
+          role = "ai",
+          done = true,
+          text = "Use `x` here",
+          references = {},
+          edits = {
+            { file = "a.ts", old = "go()", new = "fetch(`${API}/refund`)", state = "pending" },
+          },
+        },
+      },
+    }
+    chat.apply(buf, win, conv, {})
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    local function row_of(pat)
+      for i, l in ipairs(lines) do
+        if l:find(pat, 1, true) then
+          return i - 1
+        end
+      end
+    end
+    local function concealed(row)
+      vim.treesitter.get_parser(buf, "markdown"):parse(true)
+      local n = 0
+      for col = 0, #lines[row + 1] - 1 do
+        local pos = vim.inspect_pos(buf, row, col, { extmarks = false, semantic_tokens = false, syntax = false })
+        for _, c in ipairs(pos.treesitter) do
+          if c.metadata and c.metadata.conceal then
+            n = n + 1
+          end
+        end
+      end
+      return n
+    end
+    local edit_row, text_row = row_of("+ fetch(`${API}/refund`)"), row_of("Use `x` here")
+    assert.is_truthy(edit_row)
+    assert.are.equal(0, concealed(edit_row)) -- the code of the change: nothing hidden
+    assert.is_true(concealed(text_row) > 0) -- the answer's Markdown is still rendered
+    vim.api.nvim_win_close(win, true)
+  end)
+end)
