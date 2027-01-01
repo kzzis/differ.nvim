@@ -11,8 +11,12 @@ local M = {}
 local FILE = "[%w_%-%./]+%.%a[%w]*" -- something like src/a/b.cs, needs an extension
 
 local EXT = {}
-for e in ([[cs csproj sln lua py js jsx ts tsx mjs cjs json jsonc md mdx sql sh bash zsh yml yaml toml ini cfg conf
-  go rs java kt kts rb php c h cpp hpp cc swift css scss html xml txt vue svelte ex exs erl hs ml tf gradle lock env]]):gmatch("%S+") do
+for e in
+  ([[cs csproj sln lua py js jsx ts tsx mjs cjs json jsonc md mdx sql sh bash zsh yml yaml toml ini cfg conf
+  go rs java kt kts rb php c h cpp hpp cc swift css scss html xml txt vue svelte ex exs erl hs ml tf gradle lock env]]):gmatch(
+    "%S+"
+  )
+do
   EXT[e] = true
 end
 

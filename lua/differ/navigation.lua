@@ -116,7 +116,11 @@ end
 --- A relative path that is safe to hand to `git show <base>:<path>`.
 ---@param rel string
 function M.safe_rel(rel)
-  return type(rel) == "string" and rel ~= "" and rel:sub(1, 1) ~= "/" and not rel:find("..", 1, true) and not rel:find("\0", 1, true)
+  return type(rel) == "string"
+    and rel ~= ""
+    and rel:sub(1, 1) ~= "/"
+    and not rel:find("..", 1, true)
+    and not rel:find("\0", 1, true)
 end
 
 --- Content of a file at the diff base (the "old" side).

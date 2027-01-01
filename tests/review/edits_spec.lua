@@ -169,7 +169,11 @@ describe("proposed edits", function()
 
   it("reports what became of the proposals", function()
     assert.is_nil(edits.report({}))
-    local r = edits.report({ { file = "a.lua", state = "applied" }, { file = "b.lua", state = "failed", error = "gone" }, { file = "c.lua", state = "undone" } })
+    local r = edits.report({
+      { file = "a.lua", state = "applied" },
+      { file = "b.lua", state = "failed", error = "gone" },
+      { file = "c.lua", state = "undone" },
+    })
     assert.is_truthy(r:find("- c.lua: applied, then undone", 1, true))
     assert.is_truthy(r:find("- a.lua: applied", 1, true))
     assert.is_truthy(r:find("- b.lua: could not be applied (gone)", 1, true))

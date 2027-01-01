@@ -20,9 +20,12 @@ local function run(adapter, prompt, cwd)
       r.err = m
     end,
   })
-  assert(vim.wait(10000, function()
-    return r.done or r.err
-  end, 10), "adapter timed out")
+  assert(
+    vim.wait(10000, function()
+      return r.done or r.err
+    end, 10),
+    "adapter timed out"
+  )
   return r
 end
 
@@ -72,7 +75,12 @@ describe("api adapter", function()
 
   describe("anthropic format", function()
     it("answers in one request: the model, headers, schema and instructions are sent", function()
-      canned(1, { stop_reason = "end_turn", content = { { type = "text", text = answer_json("Hello", { { file = "svc.py", line = 2, end_line = vim.NIL } }) } } })
+      canned(1, {
+        stop_reason = "end_turn",
+        content = {
+          { type = "text", text = answer_json("Hello", { { file = "svc.py", line = 2, end_line = vim.NIL } }) },
+        },
+      })
       local r = run(new(), "why?", repo)
       assert.is_nil(r.err)
       assert.are.equal("Hello", r.done.message)
@@ -107,9 +115,12 @@ describe("api adapter", function()
       local r = run(new(), "q", repo)
       assert.is_nil(r.err)
       assert.are.equal("Done", r.done.message)
-      assert.are.same({ "Read", "Grep", "Read" }, vim.tbl_map(function(t)
-        return t.name
-      end, r.tools))
+      assert.are.same(
+        { "Read", "Grep", "Read" },
+        vim.tbl_map(function(t)
+          return t.name
+        end, r.tools)
+      )
       local b = body(2)
       assert.are.equal(3, #b.messages)
       assert.are.equal("sig", b.messages[2].content[1].signature) -- the assistant turn goes back unchanged
@@ -134,9 +145,12 @@ describe("api adapter", function()
       canned(2, { stop_reason = "end_turn", content = { { type = "text", text = answer_json("Done") } } })
       local r = run(new({ history = true }), "q", repo)
       assert.is_nil(r.err)
-      assert.are.same({ "git_log", "git_file" }, vim.tbl_map(function(t)
-        return t.name
-      end, r.tools))
+      assert.are.same(
+        { "git_log", "git_file" },
+        vim.tbl_map(function(t)
+          return t.name
+        end, r.tools)
+      )
       assert.are.equal("Reading the git history", r.status[1])
       local first = body(1)
       assert.is_truthy(first.system:find("git_blame", 1, true))
@@ -152,7 +166,10 @@ describe("api adapter", function()
     end)
 
     it("neither offers nor runs the history tools when ai.history is off", function()
-      canned(1, { stop_reason = "tool_use", content = { { type = "tool_use", id = "t1", name = "git_log", input = vim.empty_dict() } } })
+      canned(1, {
+        stop_reason = "tool_use",
+        content = { { type = "tool_use", id = "t1", name = "git_log", input = vim.empty_dict() } },
+      })
       canned(2, { stop_reason = "end_turn", content = { { type = "text", text = answer_json("Done") } } })
       run(new(), "q", repo)
       assert.are.equal(3, #body(1).tools)
@@ -176,7 +193,10 @@ describe("api adapter", function()
     end)
 
     it("takes the tools away after max_steps so the model has to answer", function()
-      canned(1, { stop_reason = "tool_use", content = { { type = "tool_use", id = "t1", name = "list_files", input = {} } } })
+      canned(
+        1,
+        { stop_reason = "tool_use", content = { { type = "tool_use", id = "t1", name = "list_files", input = {} } } }
+      )
       canned(2, { stop_reason = "end_turn", content = { { type = "text", text = "plain answer" } } })
       local r = run(new({ max_steps = 1 }), "q", repo)
       assert.are.equal("plain answer", r.done.message)
@@ -252,12 +272,20 @@ describe("api adapter", function()
             message = {
               role = "assistant",
               content = vim.NIL,
-              tool_calls = { { id = "c1", type = "function", ["function"] = { name = "read_file", arguments = '{"path":"svc.py"}' } } },
+              tool_calls = {
+                {
+                  id = "c1",
+                  type = "function",
+                  ["function"] = { name = "read_file", arguments = '{"path":"svc.py"}' },
+                },
+              },
             },
           },
         },
       })
-      canned(2, { choices = { { finish_reason = "stop", message = { role = "assistant", content = answer_json("From GPT") } } } })
+      canned(2, {
+        choices = { { finish_reason = "stop", message = { role = "assistant", content = answer_json("From GPT") } } },
+      })
       local r = run(new({ format = "openai", model = "gpt-test" }), "q", repo)
       assert.is_nil(r.err)
       assert.are.equal("From GPT", r.done.message)
@@ -277,7 +305,10 @@ describe("api adapter", function()
     end)
 
     it("offers the history tools as functions", function()
-      canned(1, { choices = { { finish_reason = "stop", message = { role = "assistant", content = answer_json("ok") } } } })
+      canned(
+        1,
+        { choices = { { finish_reason = "stop", message = { role = "assistant", content = answer_json("ok") } } } }
+      )
       run(new({ format = "openai", model = "m", history = true }), "q", repo)
       local b = body(1)
       assert.are.equal(7, #b.tools)
@@ -288,7 +319,16 @@ describe("api adapter", function()
 
     it("works without a key for a local server", function()
       canned(1, { choices = { { finish_reason = "stop", message = { role = "assistant", content = "plain" } } } })
-      local r = run(new({ format = "openai", model = "llama", url = "http://localhost:11434/v1/chat/completions", structured = false }), "q", repo)
+      local r = run(
+        new({
+          format = "openai",
+          model = "llama",
+          url = "http://localhost:11434/v1/chat/completions",
+          structured = false,
+        }),
+        "q",
+        repo
+      )
       assert.are.equal("plain", r.done.message)
       assert.is_nil(cfg(1):find("Authorization", 1, true))
       assert.is_nil(body(1).response_format)
@@ -317,12 +357,15 @@ describe("api tools", function()
     return r
   end
 
-  it("reads ranges of a file with line numbers, and refuses paths outside the repository, .git and excluded files", function()
-    assert.are.equal("2\treturn x", call("read_file", { path = "src/a.lua", start_line = 2 }).text)
-    assert.is_true(call("read_file", { path = "../../etc/passwd" }).err)
-    assert.is_true(call("read_file", { path = ".git/config" }).err)
-    assert.is_true(call("read_file", { path = "secrets/key.txt" }).err)
-  end)
+  it(
+    "reads ranges of a file with line numbers, and refuses paths outside the repository, .git and excluded files",
+    function()
+      assert.are.equal("2\treturn x", call("read_file", { path = "src/a.lua", start_line = 2 }).text)
+      assert.is_true(call("read_file", { path = "../../etc/passwd" }).err)
+      assert.is_true(call("read_file", { path = ".git/config" }).err)
+      assert.is_true(call("read_file", { path = "secrets/key.txt" }).err)
+    end
+  )
 
   it("searches tracked and untracked files, skipping excluded ones", function()
     local r = call("search", { pattern = "untracked|local x|^k$" })
@@ -335,11 +378,14 @@ describe("api tools", function()
 
   it("lists files by glob", function()
     local r = call("list_files", { glob = "**/*.lua" })
-    assert.are.same({ "new.lua", "src/a.lua" }, (function()
-      local l = vim.split(r.text, "\n")
-      table.sort(l)
-      return l
-    end)())
+    assert.are.same(
+      { "new.lua", "src/a.lua" },
+      (function()
+        local l = vim.split(r.text, "\n")
+        table.sort(l)
+        return l
+      end)()
+    )
     assert.is_nil(call("list_files", {}).text:find("secrets", 1, true))
   end)
 end)

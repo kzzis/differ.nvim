@@ -91,7 +91,12 @@ function M.build(scope, state, lines, exclude)
     local h = file.hunks[e.hunk]
     return {
       sections = { { path = file.path, status = file.status, text = prompt.format_hunk(h) } },
-      scope = string.format("one hunk of %s (new lines %d-%d)", file.path, h.new_start, h.new_start + math.max(h.new_count - 1, 0)),
+      scope = string.format(
+        "one hunk of %s (new lines %d-%d)",
+        file.path,
+        h.new_start,
+        h.new_start + math.max(h.new_count - 1, 0)
+      ),
       label = string.format("%s:%d", file.path, h.new_start),
       meta = { path = file.path, line = h.new_start },
     }
@@ -119,7 +124,8 @@ function M.build(scope, state, lines, exclude)
     local parts, from, to = {}, nil, nil
     for _, hi in ipairs(order) do
       local h = file.hunks[hi]
-      parts[#parts + 1] = string.format("@@ part of hunk starting at new line %d @@\n%s", h.new_start, prompt.format_lines(by_hunk[hi]))
+      parts[#parts + 1] =
+        string.format("@@ part of hunk starting at new line %d @@\n%s", h.new_start, prompt.format_lines(by_hunk[hi]))
       for _, l in ipairs(by_hunk[hi]) do
         if l.new then
           from = math.min(from or l.new, l.new)
@@ -167,7 +173,8 @@ function M.code(rel, buf_lines, first, last, exclude)
     kind = "code",
     sections = { { path = rel, status = whole and "whole file" or where, text = table.concat(out, "\n") } },
     scope = whole and ("the file " .. rel) or string.format("%s of %s", where, rel),
-    label = whole and rel or (first == last and string.format("%s:%d", rel, first) or string.format("%s:%d-%d", rel, first, last)),
+    label = whole and rel
+      or (first == last and string.format("%s:%d", rel, first) or string.format("%s:%d-%d", rel, first, last)),
     meta = { path = rel, line = first },
   }
 end

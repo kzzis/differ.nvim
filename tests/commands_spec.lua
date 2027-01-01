@@ -20,13 +20,29 @@ describe(":Differ subcommands", function()
   it("runs a subcommand with its arguments and range", function()
     local session = require("differ.review.session")
     local seen = {}
-    local orig = { ask = session.ask_command, tour = session.tour, step = session.tour_step, toggle = session.toggle_files, view = session.files_view }
+    local orig = {
+      ask = session.ask_command,
+      tour = session.tour,
+      step = session.tour_step,
+      toggle = session.toggle_files,
+      view = session.files_view,
+    }
     seen.ask = {}
-    session.ask_command = function(scope, r) table.insert(seen.ask, { scope, r }) end
-    session.tour = function(q, r, scope) seen.tour = { q, r, scope } end
-    session.tour_step = function(d) seen.step = d end
-    session.toggle_files = function() seen.toggle = true end
-    session.files_view = function(v) seen.view = v end
+    session.ask_command = function(scope, r)
+      table.insert(seen.ask, { scope, r })
+    end
+    session.tour = function(q, r, scope)
+      seen.tour = { q, r, scope }
+    end
+    session.tour_step = function(d)
+      seen.step = d
+    end
+    session.toggle_files = function()
+      seen.toggle = true
+    end
+    session.files_view = function(v)
+      seen.view = v
+    end
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { "a", "b", "c" })
     vim.cmd("2,3Differ ask")
     vim.cmd("Differ ask file")
@@ -36,7 +52,8 @@ describe(":Differ subcommands", function()
     vim.cmd("Differ tour next")
     vim.cmd("Differ files")
     vim.cmd("Differ files tree")
-    session.ask_command, session.tour, session.tour_step, session.toggle_files, session.files_view = orig.ask, orig.tour, orig.step, orig.toggle, orig.view
+    session.ask_command, session.tour, session.tour_step, session.toggle_files, session.files_view =
+      orig.ask, orig.tour, orig.step, orig.toggle, orig.view
     assert.are.same({ { nil, { 2, 3 } }, { "file", nil } }, seen.ask)
     assert.are.same({ "how does it start?", { 2, 2 } }, tour1)
     assert.are.same({ "in what order?", nil, "repo" }, seen.tour)
@@ -47,13 +64,17 @@ describe(":Differ subcommands", function()
 
   it("says so for an unknown subcommand, and help lists them all", function()
     local msgs, orig = {}, vim.notify
-    vim.notify = function(m) msgs[#msgs + 1] = m end
+    vim.notify = function(m)
+      msgs[#msgs + 1] = m
+    end
     vim.cmd("Differ nope")
     vim.notify = orig
     assert.is_truthy(msgs[1]:find("unknown subcommand 'nope'", 1, true))
     local echoed
     local echo = vim.api.nvim_echo
-    vim.api.nvim_echo = function(chunks) echoed = chunks[1][1] end
+    vim.api.nvim_echo = function(chunks)
+      echoed = chunks[1][1]
+    end
     vim.cmd("Differ help")
     vim.api.nvim_echo = echo
     for _, c in ipairs(commands.subcommands) do

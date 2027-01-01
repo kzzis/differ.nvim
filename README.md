@@ -155,6 +155,7 @@ The chat keeps the whole tour: a one-to-three sentence summary, then every step 
 ```lua
 {
   "kzzis/differ.nvim",
+  version = "*", -- the latest release; leave out for the latest commit
   cmd = "Differ",
   keys = {
     { "<leader>df", "<cmd>Differ<cr>", desc = "Differ: review changes" },
@@ -168,6 +169,8 @@ The chat keeps the whole tour: a one-to-three sentence summary, then every step 
 ```
 
 Other plugin managers: add the repository and call `require("differ").setup({})`.
+
+Then run `:checkhealth differ`: it checks Neovim, git, the AI provider (its CLI, or `curl` and the API credentials — only whether they are there) and lazygit. Changes between versions are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
@@ -208,6 +211,12 @@ Select code (or put the cursor on it) and ask for a change in the chat — "add 
 
 Beside the code, the first proposal shows up **right in the code**: the lines it replaces are marked red and the new text sits under them in green.
 
+<p align="center">
+  <img src="assets/changes-en.gif" alt="Ask for a change, apply the proposals in the code with ga, undo one with gu, then commit with an AI-written message" width="100%">
+  <br>
+  <sub>Ask for a change → apply it in the code (<code>ga</code>), undo (<code>gu</code>) → <code>:Differ commit all</code> → <code>:w</code> · <a href="assets/changes-en.mp4">MP4</a></sub>
+</p>
+
 ```
   32   } catch (err) {
   33     await releaseStock(reservation.id);
@@ -244,7 +253,7 @@ Only the Claude Code option edits anything.
 
 ### AI-written commit messages
 
-`:Differ commit` (`<leader>dm` in differ's panes) has the AI draft the commit message for the staged changes. Unlike tools that only look at the diff, it also reads **the review conversation**: what you asked, which proposed changes you applied, rejected or undid, and your review comments — so the message can say *why*, in the style of your recent commits. The draft opens in a small window: edit it, `:w` commits, `q` cancels. Nothing is committed until you write it. `:Differ commit all` commits every change (unstaged and untracked too). Files in `ai.exclude` are named but their diff is not sent.
+`:Differ commit` (`<leader>dm` in differ's panes) has the AI draft the commit message for the staged changes. Unlike tools that only look at the diff, it also reads **the review conversation**: what you asked, which proposed changes you applied, rejected or undid, and your review comments — so the message can say *why*, in the style of your recent commits. The draft opens in a small window: edit it, `:w` commits, `q` cancels. Nothing is committed until you write it. `:Differ commit all` commits every change (unstaged and untracked too). If the changes are not the ones the message was written for when you `:w` — the agent wrote another file meanwhile, or something was staged elsewhere — nothing is committed: the window lists the files as they are now, and `:w` again commits them. Files in `ai.exclude` are named but their diff is not sent.
 
 ### Commit with lazygit
 
@@ -475,13 +484,16 @@ The recordings above use [`demo/sample`](demo/sample), a small TypeScript order 
 demo/setup.sh /tmp/shop-api          # copy the sample to /tmp/shop-api as a git repository
 cd /tmp/shop-api && nvim -u /path/to/differ.nvim/demo/init.lua src/routes/orders.ts
 # then: 12GV36G:Differ tour<CR><CR>  and <CR> / <BS> / q
+# the change request (DEMO_SCENE=changes before nvim): 32G:Differ ask<CR>, a question, <CR>, then ga / gu
 ```
 
 `DEMO_LANG=ja` switches the scripted answer to Japanese. To record the GIFs again you need [VHS](https://github.com/charmbracelet/vhs), `ttyd`, `ffmpeg` and a Nerd Font:
 
 ```sh
-demo/record.sh en    # assets/tour-en.gif and .mp4
-demo/record.sh ja    # assets/tour-ja.gif and .mp4
+demo/record.sh tour en       # assets/tour-en.gif and .mp4
+demo/record.sh tour ja       # assets/tour-ja.gif and .mp4
+demo/record.sh changes en    # assets/changes-en.gif and .mp4: a change request, applied and committed
+demo/record.sh changes ja
 ```
 
 With a real provider, try the same in the sample: the answers will be the AI's own.
@@ -490,9 +502,12 @@ With a real provider, try the same in the sample: the answers will be the AI's o
 
 ```
 make test        # needs plenary.nvim (PLENARY=/path/to/plenary.nvim if not auto-detected)
+make format      # format with StyLua (CI checks it: make lint)
 ```
 
 Tests use fake `claude`, `codex` and `curl` scripts and the mock adapter, so they run offline.
+
+To release, add the version's section to [CHANGELOG.md](CHANGELOG.md) and push a tag such as `v0.2.0`: the release workflow creates the GitHub release with those notes.
 
 ## License
 

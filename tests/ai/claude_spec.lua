@@ -36,9 +36,12 @@ local function run(adapter, prompt)
       r.err = m
     end,
   })
-  assert(vim.wait(10000, function()
-    return r.done or r.err
-  end, 10), "adapter timed out")
+  assert(
+    vim.wait(10000, function()
+      return r.done or r.err
+    end, 10),
+    "adapter timed out"
+  )
   return r
 end
 
@@ -103,8 +106,17 @@ end)
 
 describe("claude interactive args that may edit files", function()
   it("keeps asking for permission, drops the read-only tool list and starts with the prompt", function()
-    local args = claude.build_interactive_args({ cmd = "claude", write = true, prompt = "Fix these", model = "m", extra_args = { "--x" } })
-    assert.are.same({ "claude", "Fix these", "--permission-mode", "default", "--strict-mcp-config", "--model", "m", "--x" }, args)
+    local args = claude.build_interactive_args({
+      cmd = "claude",
+      write = true,
+      prompt = "Fix these",
+      model = "m",
+      extra_args = { "--x" },
+    })
+    assert.are.same(
+      { "claude", "Fix these", "--permission-mode", "default", "--strict-mcp-config", "--model", "m", "--x" },
+      args
+    )
     assert.is_false(vim.tbl_contains(args, "--tools"))
     assert.is_false(vim.tbl_contains(args, "dontAsk"))
     assert.is_false(vim.tbl_contains(args, "acceptEdits"))
@@ -113,7 +125,10 @@ describe("claude interactive args that may edit files", function()
 
   it("names the session: --session-id for a new one, --resume to continue it", function()
     local new = claude.build_interactive_args({ cmd = "claude", write = true, prompt = "p", session_id = "abc" })
-    assert.are.same({ "claude", "p", "--session-id", "abc", "--permission-mode", "default", "--strict-mcp-config" }, new)
+    assert.are.same(
+      { "claude", "p", "--session-id", "abc", "--permission-mode", "default", "--strict-mcp-config" },
+      new
+    )
     local again = claude.build_interactive_args({ cmd = "claude", write = true, session_id = "abc", resume = true })
     assert.are.same({ "claude", "--resume", "abc", "--permission-mode", "default", "--strict-mcp-config" }, again)
     local a = claude.new({ cmd = "claude" })
@@ -124,7 +139,16 @@ describe("claude interactive args that may edit files", function()
 
   it("the read-only interactive args are unchanged", function()
     local args = claude.build_interactive_args({ cmd = "claude", session_id = "abc" })
-    assert.are.same({ "claude", "--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--strict-mcp-config", "--resume", "abc" }, args)
+    assert.are.same({
+      "claude",
+      "--tools",
+      "Read,Grep,Glob",
+      "--permission-mode",
+      "dontAsk",
+      "--strict-mcp-config",
+      "--resume",
+      "abc",
+    }, args)
   end)
 
   it("terminal_command with write starts a new unlinked session", function()

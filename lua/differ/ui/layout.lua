@@ -46,7 +46,10 @@ local INPUT_HEIGHT = 4
 ---@param layout DifferLayout
 function M.open_input(layout)
   local chat = layout.wins.chat
-  if not (chat and vim.api.nvim_win_is_valid(chat)) or (layout.wins.input and vim.api.nvim_win_is_valid(layout.wins.input)) then
+  if
+    not (chat and vim.api.nvim_win_is_valid(chat))
+    or (layout.wins.input and vim.api.nvim_win_is_valid(layout.wins.input))
+  then
     return
   end
   local win = vim.api.nvim_open_win(layout.bufs.input, false, { split = "below", win = chat, height = INPUT_HEIGHT })
@@ -230,7 +233,8 @@ function M.apply(layout, cfg, want)
   local widths = M.widths(cfg, vim.o.columns)
   if want.diff and not M.shown(layout, "diff") then
     -- right of the file list, or else at the left edge of the tab page (left of the chat column)
-    local cfg_win = M.shown(layout, "files") and { split = "right", win = layout.wins.files } or { split = "left", win = -1 }
+    local cfg_win = M.shown(layout, "files") and { split = "right", win = layout.wins.files }
+      or { split = "left", win = -1 }
     local win = vim.api.nvim_open_win(layout.bufs.diff, false, cfg_win)
     style(win, { cursorline = true, number_only = true })
     layout.wins.diff, opened.diff = win, true

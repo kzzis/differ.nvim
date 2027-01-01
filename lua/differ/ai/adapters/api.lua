@@ -47,7 +47,8 @@ function M.tool_defs(format, with_history)
   local out = {}
   for _, t in ipairs(tools.defs(with_history)) do
     if format == "openai" then
-      out[#out + 1] = { type = "function", ["function"] = { name = t.name, description = t.description, parameters = t.schema } }
+      out[#out + 1] =
+        { type = "function", ["function"] = { name = t.name, description = t.description, parameters = t.schema } }
     else
       out[#out + 1] = { name = t.name, description = t.description, input_schema = t.schema }
     end
@@ -71,7 +72,8 @@ function M.body(o, messages, final)
       b.tool_choice = "none"
     end
     if o.structured ~= false then
-      b.response_format = { type = "json_schema", json_schema = { name = "differ_answer", schema = schema, strict = true } }
+      b.response_format =
+        { type = "json_schema", json_schema = { name = "differ_answer", schema = schema, strict = true } }
     end
     if o.max_tokens then
       b.max_tokens = o.max_tokens
@@ -140,7 +142,8 @@ function M.credential(o)
       return { header = "Authorization", value = "Bearer " .. token }
     end
     if o.auth_cmd then
-      return nil, "ai.api.auth_cmd failed" .. (ok and res.stderr and res.stderr ~= "" and (": " .. vim.trim(res.stderr)) or "")
+      return nil,
+        "ai.api.auth_cmd failed" .. (ok and res.stderr and res.stderr ~= "" and (": " .. vim.trim(res.stderr)) or "")
     end
   end
   if o.format == "openai" then
@@ -251,14 +254,22 @@ function Adapter:send(request, cb)
     vim.schedule(function()
       fail("`" .. curl .. "` was not found (ai.api.curl)")
     end)
-    return { cancel = function() finished = true end }
+    return {
+      cancel = function()
+        finished = true
+      end,
+    }
   end
   local cred, cerr = M.credential(o)
   if cerr then
     vim.schedule(function()
       fail(cerr)
     end)
-    return { cancel = function() finished = true end }
+    return {
+      cancel = function()
+        finished = true
+      end,
+    }
   end
   cfg_file = vim.fn.tempname()
   vim.fn.writefile(curl_config(M.headers(o, cred)), cfg_file)
@@ -280,10 +291,12 @@ function Adapter:send(request, cb)
         cb.on_tool(t)
       end
       if cb.on_status then
-        cb.on_status(t.name == "Read" and t.path and ("Reading " .. vim.fs.basename(t.path))
-          or t.name == "Grep" and ("Searching" .. (t.pattern and (": " .. t.pattern) or ""))
-          or t.name == "Glob" and "Listing files"
-          or "Reading the git history")
+        cb.on_status(
+          t.name == "Read" and t.path and ("Reading " .. vim.fs.basename(t.path))
+            or t.name == "Grep" and ("Searching" .. (t.pattern and (": " .. t.pattern) or ""))
+            or t.name == "Glob" and "Listing files"
+            or "Reading the git history"
+        )
       end
       tools.run(c.name, c.input, ctx, function(text, is_error)
         if finished then
@@ -299,7 +312,8 @@ function Adapter:send(request, cb)
           else
             local blocks = {}
             for _, r in ipairs(results) do
-              blocks[#blocks + 1] = { type = "tool_result", tool_use_id = r.id, content = r.text, is_error = r.is_error or nil }
+              blocks[#blocks + 1] =
+                { type = "tool_result", tool_use_id = r.id, content = r.text, is_error = r.is_error or nil }
             end
             self.messages[#self.messages + 1] = { role = "user", content = blocks }
           end
@@ -362,7 +376,8 @@ function Adapter:send(request, cb)
       local ok, input = pcall(vim.json.decode, fn.arguments or "{}", { luanil = { object = true, array = true } })
       calls[#calls + 1] = { id = tc.id, name = fn.name, input = ok and input or {} }
     end
-    self.messages[#self.messages + 1] = { role = "assistant", content = msg.content or vim.NIL, tool_calls = msg.tool_calls }
+    self.messages[#self.messages + 1] =
+      { role = "assistant", content = msg.content or vim.NIL, tool_calls = msg.tool_calls }
     if #calls > 0 then
       return run_tools(calls)
     end
@@ -408,7 +423,12 @@ function Adapter:send(request, cb)
             return
           end
           if res.code ~= 0 then
-            return fail(("curl failed (%d)%s"):format(res.code, res.stderr and res.stderr ~= "" and (": " .. vim.trim(res.stderr)) or ""))
+            return fail(
+              ("curl failed (%d)%s"):format(
+                res.code,
+                res.stderr and res.stderr ~= "" and (": " .. vim.trim(res.stderr)) or ""
+              )
+            )
           end
           local raw = table.concat(out)
           local text, status = raw:match("^(.*)\n(%d+)$")

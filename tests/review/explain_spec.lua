@@ -35,7 +35,9 @@ describe("review.explain", function()
     assert.are.same({ "aaa bbb", "ccc" }, explain.wrap("aaa bbb ccc", 8))
     assert.are.same({ "abcdefgh", "ij" }, explain.wrap("abcdefghij", 8))
     assert.are.same({ "one", "", "two" }, explain.wrap("one\n\ntwo", 20))
-    for _, l in ipairs(explain.wrap("日本語の説明文がここに入ります。とても長い文章です。", 10)) do
+    for _, l in
+      ipairs(explain.wrap("日本語の説明文がここに入ります。とても長い文章です。", 10))
+    do
       assert.is_true(vim.fn.strdisplaywidth(l) <= 10)
     end
   end)
@@ -103,7 +105,10 @@ describe("review.explain", function()
     local file = { path = "f", hunks = { h1 } }
     local r = { hunks = { 2 }, lines = { "file", "@@ 1", "l1", "l2", "l3" } }
     local base = explain.hunk_key("f", h1)
-    local state = { visible = true, notes = { [explain.range_key(base, 1, 2)] = { state = "done", text = "why", hunk = base, first = 1, last = 2 } } }
+    local state = {
+      visible = true,
+      notes = { [explain.range_key(base, 1, 2)] = { state = "done", text = "why", hunk = base, first = 1, last = 2 } },
+    }
     explain.apply(buf, r, file, state, 40)
     local marks = vim.api.nvim_buf_get_extmarks(buf, explain.ns, 0, -1, { details = true })
     assert.are.equal(1, #marks)

@@ -48,11 +48,15 @@ function Adapter:send(request, cb)
   local function later(ms, fn)
     local t = vim.uv.new_timer()
     timers[#timers + 1] = t
-    t:start(ms, 0, vim.schedule_wrap(function()
-      if not cancelled then
-        fn()
-      end
-    end))
+    t:start(
+      ms,
+      0,
+      vim.schedule_wrap(function()
+        if not cancelled then
+          fn()
+        end
+      end)
+    )
   end
 
   local response = (opts.response or default_response)(request)

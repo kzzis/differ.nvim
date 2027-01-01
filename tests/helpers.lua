@@ -38,9 +38,12 @@ function M.changes(opts)
   require("differ.git").changes(opts, function(c, e)
     out, err, done = c, e, true
   end)
-  assert(vim.wait(10000, function()
-    return done
-  end, 10), "git.changes timed out")
+  assert(
+    vim.wait(10000, function()
+      return done
+    end, 10),
+    "git.changes timed out"
+  )
   return out, err
 end
 

@@ -16,7 +16,18 @@ M.defaults = {
     history = true, -- the AI may read the git history (log, show, blame, old versions of files)
     max_context_chars = 60000, -- upper bound for the diff sent with a question
     -- files whose diffs are never sent to the AI (matched against the path and the file name)
-    exclude = { ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "*.keystore", "secrets/**" },
+    exclude = {
+      ".env",
+      ".env.*",
+      "*.pem",
+      "*.key",
+      "*.p12",
+      "*.pfx",
+      "id_rsa*",
+      "id_ed25519*",
+      "*.keystore",
+      "secrets/**",
+    },
     claude = { cmd = "claude", model = nil, extra_args = {}, timeout_ms = 300000 },
     codex = { cmd = "codex", model = nil, extra_args = {}, timeout_ms = 300000 },
     -- provider "mock": no AI at all, for trying the UI offline and for demos (see DifferMockOptions)
@@ -42,7 +53,13 @@ M.defaults = {
   -- :Differ lazygit — lazygit in a floating window (size: fraction of the editor)
   lazygit = { cmd = "lazygit", width = 0.9, height = 0.9, border = "rounded" },
   -- files_view: "list" (name + directory per row) or "tree" (grouped by directory); `t` switches
-  ui = { layout = "three-pane", files_width = 38, files_view = "list", chat_width = 50, syntax = true, word_diff = true,
+  ui = {
+    layout = "three-pane",
+    files_width = 38,
+    files_view = "list",
+    chat_width = 50,
+    syntax = true,
+    word_diff = true,
     -- Nerd Font icons; set your own text for a font without them
     icons = {
       user = "󰌢", -- nf-md-laptop
@@ -53,7 +70,14 @@ M.defaults = {
   },
   -- auto_tour: a question about the flow or order of the code gets a guided tour too (:Differ tour always does)
   -- preview_edits: proposed changes are shown in the code (beside the chat) as soon as they arrive
-  review = { persist = false, auto_refresh = true, refresh_debounce_ms = 300, follow_references = true, auto_tour = true, preview_edits = true },
+  review = {
+    persist = false,
+    auto_refresh = true,
+    refresh_debounce_ms = 300,
+    follow_references = true,
+    auto_tour = true,
+    preview_edits = true,
+  },
   -- Buffer-local keys. Pane movement is left to Vim (<C-w>...) and your own window mappings.
   keys = {
     open = "<CR>", -- file list: focus the diff (tree view, on a directory: open / close it) / diff: jump to source

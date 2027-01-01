@@ -161,7 +161,10 @@ describe("ui.chat extras", function()
   end)
 
   it("lists turn navigation in the empty state", function()
-    local text = table.concat(chat.render({ entries = {} }, { ask = "a", cancel = "<C-c>", next_turn = "]]", prev_turn = "[[" }).lines, "\n")
+    local text = table.concat(
+      chat.render({ entries = {} }, { ask = "a", cancel = "<C-c>", next_turn = "]]", prev_turn = "[[" }).lines,
+      "\n"
+    )
     assert.is_truthy(text:find("]] [[", 1, true))
     assert.is_truthy(text:find("za", 1, true))
   end)
@@ -178,7 +181,9 @@ describe("ui.chat: code under references and clickable locations", function()
         sig = "S1",
         text = "Look at a.lua:2 and `lib/b.lua:10-12`.\n```lua\nx = other.lua:3\n```",
         references = { ref },
-        snips = { { first = 1, text = { "local a = 1", "local b = 2", "return a" }, hit_from = 2, hit_to = 2, lang = "lua" } },
+        snips = {
+          { first = 1, text = { "local a = 1", "local b = 2", "return a" }, hit_from = 2, hit_to = 2, lang = "lua" },
+        },
       },
     },
   }
@@ -278,7 +283,10 @@ end)
 
 describe("ui.chat: tools, tables and file links", function()
   local function render(e, opts, root)
-    return chat.render({ root = root, entries = { { role = "user", text = "q" }, vim.tbl_extend("force", { role = "ai", done = true, text = "" }, e) } }, nil, opts)
+    return chat.render({
+      root = root,
+      entries = { { role = "user", text = "q" }, vim.tbl_extend("force", { role = "ai", done = true, text = "" }, e) },
+    }, nil, opts)
   end
 
   it("lists what the AI read as a tree, with paths relative to the repository", function()
@@ -350,7 +358,8 @@ describe("ui.chat: tools, tables and file links", function()
   end)
 
   it("links files written without a line: paths, and bare names in backticks", function()
-    local r = render({ text = "See Docs/architecture.md and `README.md`, not README.md or Node and https://x.com/a.js" })
+    local r =
+      render({ text = "See Docs/architecture.md and `README.md`, not README.md or Node and https://x.com/a.js" })
     local files = {}
     for _, k in ipairs(r.links) do
       files[#files + 1] = k.ref.file .. ":" .. k.ref.line
@@ -373,10 +382,71 @@ describe("ui.chat: wrapping CJK text", function()
     local win = vim.api.nvim_get_current_win()
     vim.api.nvim_win_set_buf(win, buf)
     vim.wo[win].wrap, vim.wo[win].linebreak = true, true
-    chat.apply(buf, win, { entries = { { role = "user", text = "why?" }, { role = "ai", text = "Because.", done = true } } }, {})
+    chat.apply(
+      buf,
+      win,
+      { entries = { { role = "user", text = "why?" }, { role = "ai", text = "Because.", done = true } } },
+      {}
+    )
     assert.is_true(vim.wo[win].linebreak)
-    chat.apply(buf, win, { entries = { { role = "user", text = "なぜ？" }, { role = "ai", text = "在庫を先に確保するため。", done = true } } }, {})
+    chat.apply(buf, win, {
+      entries = {
+        { role = "user", text = "なぜ？" },
+        { role = "ai", text = "在庫を先に確保するため。", done = true },
+      },
+    }, {})
     assert.is_false(vim.wo[win].linebreak)
+    vim.api.nvim_win_close(win, true)
+  end)
+end)
+
+describe("ui.chat: code is shown as it is", function()
+  it("keeps proposed changes out of the Markdown highlighting, so backticks stay visible", function()
+    local buf = vim.api.nvim_create_buf(false, true)
+    if not pcall(vim.treesitter.start, buf, "markdown") then
+      return pending("markdown parser not available")
+    end
+    local win = vim.api.nvim_open_win(buf, false, { split = "right" })
+    vim.wo[win].conceallevel = 2
+    local conv = {
+      entries = {
+        {
+          role = "ai",
+          done = true,
+          text = "Use `x` here",
+          references = {},
+          edits = {
+            { file = "a.ts", old = "go()", new = "fetch(`${API}/refund`)", state = "pending" },
+          },
+        },
+      },
+    }
+    chat.apply(buf, win, conv, {})
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    local function row_of(pat)
+      for i, l in ipairs(lines) do
+        if l:find(pat, 1, true) then
+          return i - 1
+        end
+      end
+    end
+    local function concealed(row)
+      vim.treesitter.get_parser(buf, "markdown"):parse(true)
+      local n = 0
+      for col = 0, #lines[row + 1] - 1 do
+        local pos = vim.inspect_pos(buf, row, col, { extmarks = false, semantic_tokens = false, syntax = false })
+        for _, c in ipairs(pos.treesitter) do
+          if c.metadata and c.metadata.conceal then
+            n = n + 1
+          end
+        end
+      end
+      return n
+    end
+    local edit_row, text_row = row_of("+ fetch(`${API}/refund`)"), row_of("Use `x` here")
+    assert.is_truthy(edit_row)
+    assert.are.equal(0, concealed(edit_row)) -- the code of the change: nothing hidden
+    assert.is_true(concealed(text_row) > 0) -- the answer's Markdown is still rendered
     vim.api.nvim_win_close(win, true)
   end)
 end)

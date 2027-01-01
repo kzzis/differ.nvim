@@ -8,7 +8,7 @@ local prompt = require("differ.ai.prompt")
 
 local M = {}
 
----@type { buf: integer, win: integer, handle: DifferHandle? }?
+---@type { buf: integer, win: integer, handle: DifferHandle?, root: string, all: boolean, names: string[], snapshot: DifferCommitSnapshot }?
 M.current = nil
 
 local INSTRUCTIONS = table.concat({
@@ -156,19 +156,162 @@ function M.close()
   end
 end
 
---- Commit with the message in the buffer (`:w`).
+--- The files that would be committed: the staged ones, or with `all` every change (untracked included).
 ---@param root string
----@param all boolean stage every change first
----@param buf integer
-local function do_commit(root, all, buf)
+---@param all boolean
+---@return string[]
+function M.names(root, all)
+  if all then
+    local r = git.run({ "status", "--porcelain", "--untracked-files=all" }, { cwd = root })
+    local names = {}
+    for l in (r.stdout or ""):gmatch("[^\n]+") do
+      names[#names + 1] = (l:sub(4):gsub("^.* %-> ", ""))
+    end
+    return names
+  end
+  local r = git.run({ "diff", "--cached", "--name-only" }, { cwd = root })
+  return vim.split(trim(r.stdout), "\n", { trimempty = true })
+end
+
+---@class DifferCommitSnapshot
+---@field head string the commit it goes on ("" before the first commit)
+---@field tree string the tree that would be committed
+
+--- Exactly what would be committed, as a tree id: the index, or with `all` the working tree (as `git add -A`
+--- would stage it, built in a temporary index so the real one is not touched). Two snapshots are equal only if
+--- the same content would be committed on the same parent.
+---@param root string
+---@param all boolean
+---@return DifferCommitSnapshot?, string? error
+function M.snapshot(root, all)
+  local head_r = git.run({ "rev-parse", "-q", "--verify", "HEAD" }, { cwd = root })
+  local head = head_r.code == 0 and trim(head_r.stdout) or ""
+  if not all then
+    local r = git.run({ "write-tree" }, { cwd = root })
+    if r.code ~= 0 then
+      return nil, "git write-tree failed: " .. trim(r.stderr)
+    end
+    return { head = head, tree = trim(r.stdout) }
+  end
+  local index = vim.fn.tempname()
+  local env = { GIT_INDEX_FILE = index }
+  local steps = {
+    head ~= "" and { "read-tree", head } or { "read-tree", "--empty" },
+    { "add", "-A" },
+    { "write-tree" },
+  }
+  local r
+  for _, args in ipairs(steps) do
+    r = git.run(args, { cwd = root, env = env })
+    if r.code ~= 0 then
+      os.remove(index)
+      return nil, "git " .. args[1] .. " failed: " .. trim(r.stderr)
+    end
+  end
+  os.remove(index)
+  return { head = head, tree = trim(r.stdout) }
+end
+
+---@param all boolean
+---@param names string[]
+---@param warning string[]? lines that say what changed since the message was written
+---@return string[]
+local function footer_lines(all, names, warning)
+  local footer = { "" }
+  vim.list_extend(footer, warning or {})
+  footer[#footer + 1] = "# :w commits with this message · q cancels · lines starting with # are left out"
+  footer[#footer + 1] = ("# %s (%d file%s):"):format(
+    all and "All changes" or "Staged",
+    #names,
+    #names == 1 and "" or "s"
+  )
+  for _, n in ipairs(names) do
+    footer[#footer + 1] = "#   " .. n
+  end
+  return footer
+end
+
+--- The changes are no longer those the message was written for: commit nothing, show what is to be committed
+--- now, and let the user look again (a second :w commits what is shown then).
+---@param c table M.current
+---@param now DifferCommitSnapshot
+local function changed_meanwhile(c, now)
+  local names = M.names(c.root, c.all)
+  local before, after = {}, {}
+  for _, n in ipairs(c.names) do
+    before[n] = true
+  end
+  for _, n in ipairs(names) do
+    after[n] = true
+  end
+  local added, removed = {}, {}
+  for _, n in ipairs(names) do
+    if not before[n] then
+      added[#added + 1] = n
+    end
+  end
+  for _, n in ipairs(c.names) do
+    if not after[n] then
+      removed[#removed + 1] = n
+    end
+  end
+  local what = {}
+  if now.head ~= c.snapshot.head then
+    what[#what + 1] = "a new commit was made"
+  end
+  if #added > 0 then
+    what[#what + 1] = "added: " .. table.concat(added, ", ")
+  end
+  if #removed > 0 then
+    what[#what + 1] = "no longer changed: " .. table.concat(removed, ", ")
+  end
+  if #what == 0 then
+    what[1] = "the content of the files changed"
+  end
+  local summary = table.concat(what, "; ")
+  local keep = {}
+  for _, l in ipairs(vim.api.nvim_buf_get_lines(c.buf, 0, -1, false)) do
+    if l:match("^#") then
+      break
+    end
+    keep[#keep + 1] = l
+  end
+  while #keep > 0 and keep[#keep] == "" do
+    keep[#keep] = nil
+  end
+  local warning = {
+    "# ⚠ The changes are not the ones this message was written for (" .. summary .. ").",
+    "#   Nothing was committed. Check the message and the files below; :w again commits them.",
+  }
+  set_lines(c.buf, vim.list_extend(keep, footer_lines(c.all, names, warning)))
+  c.names, c.snapshot = names, now
+  notify(
+    "The changes are not the ones the message was written for (" .. summary .. "): nothing was committed",
+    vim.log.levels.WARN
+  )
+end
+
+--- Commit with the message in the buffer (`:w`), only if what would be committed is still what the message was
+--- written for; with `all`, exactly that content (the tree of the snapshot), whatever changes after the check.
+---@param c table M.current
+local function do_commit(c)
+  local root, buf = c.root, c.buf
   local msg = M.message(vim.api.nvim_buf_get_lines(buf, 0, -1, false))
   if msg == "" then
     return notify("The message is empty; nothing was committed", vim.log.levels.WARN)
   end
-  if all then
-    local r = git.run({ "add", "-A" }, { cwd = root })
+  local now, err = M.snapshot(root, c.all)
+  if not now then
+    return notify(err .. "; nothing was committed", vim.log.levels.ERROR)
+  end
+  if now.head ~= c.snapshot.head or now.tree ~= c.snapshot.tree then
+    return changed_meanwhile(c, now)
+  end
+  if c.all then
+    -- stage exactly the checked content: files written after the check stay as unstaged changes
+    local r = git.run({ "read-tree", now.tree }, { cwd = root })
     if r.code ~= 0 then
-      return notify("git add failed: " .. trim(r.stderr), vim.log.levels.ERROR)
+      return notify("git read-tree failed: " .. trim(r.stderr) .. "; nothing was committed", vim.log.levels.ERROR)
     end
   end
   local r = vim.system({ "git", "commit", "-q", "-F", "-" }, { cwd = root, text = true, stdin = msg .. "\n" }):wait()
@@ -197,23 +340,22 @@ function M.open(all)
   end
   local cfg = config.options
 
-  -- what will be committed
-  local names
-  if all then
-    local r = git.run({ "status", "--porcelain", "--untracked-files=all" }, { cwd = root })
-    names = {}
-    for l in (r.stdout or ""):gmatch("[^\n]+") do
-      names[#names + 1] = l:sub(4):gsub("^.* %-> ", "")
-    end
-  else
-    local r = git.run({ "diff", "--cached", "--name-only" }, { cwd = root })
-    names = vim.split(trim(r.stdout), "\n", { trimempty = true })
+  all = all == true
+  -- what will be committed: the snapshot first, then what the AI reads (a change in between shows at :w)
+  local snapshot, snap_err = M.snapshot(root, all)
+  if not snapshot then
+    return notify(snap_err, vim.log.levels.ERROR)
   end
+  local names = M.names(root, all)
   if #names == 0 then
     local key = cfg.keys.lazygit
     return notify(
       all and "There are no changes to commit"
-        or ("Nothing is staged: stage changes first (lazygit: " .. (key or ":Differ lazygit") .. "), or :Differ commit all to commit every change"),
+        or (
+          "Nothing is staged: stage changes first (lazygit: "
+          .. (key or ":Differ lazygit")
+          .. "), or :Differ commit all to commit every change"
+        ),
       vim.log.levels.WARN
     )
   end
@@ -222,7 +364,8 @@ function M.open(all)
     table.insert(prompt.is_excluded(n, cfg.ai.exclude) and skipped or shown, n)
   end
   local diff_args = all and { "diff", "HEAD", "--" } or { "diff", "--cached", "--" }
-  local diff = #shown > 0 and (git.run(vim.list_extend(vim.deepcopy(diff_args), shown), { cwd = root }).stdout or "") or ""
+  local diff = #shown > 0 and (git.run(vim.list_extend(vim.deepcopy(diff_args), shown), { cwd = root }).stdout or "")
+    or ""
   if all then -- untracked files: their content, as a diff against nothing
     for _, n in ipairs(shown) do
       if git.run({ "ls-files", "--error-unmatch", "--", n }, { cwd = root }).code ~= 0 then
@@ -264,19 +407,18 @@ function M.open(all)
     title_pos = "center",
   })
   vim.wo[win].wrap = true
-  M.current = { buf = buf, win = win }
-  local footer = { "", "# :w commits with this message · q cancels · lines starting with # are left out" }
-  footer[#footer + 1] = "# " .. (all and "All changes" or "Staged") .. " (" .. #names .. " file" .. (#names == 1 and "" or "s") .. "):"
-  for _, n in ipairs(names) do
-    footer[#footer + 1] = "#   " .. n
-  end
+  vim.wo[win].number, vim.wo[win].relativenumber, vim.wo[win].signcolumn = false, false, "no"
+  M.current = { buf = buf, win = win, root = root, all = all, names = names, snapshot = snapshot }
+  local footer = footer_lines(all, names)
   set_lines(buf, vim.list_extend({ "# The AI is writing the message…" }, footer))
   vim.bo[buf].modifiable = false
 
   vim.api.nvim_create_autocmd("BufWriteCmd", {
     buffer = buf,
     callback = function()
-      do_commit(root, all == true, buf)
+      if M.current and M.current.buf == buf then
+        do_commit(M.current)
+      end
     end,
   })
   vim.keymap.set("n", "q", function()
@@ -297,7 +439,7 @@ function M.open(all)
       end
       M.current.handle = nil
       local msg = M.clean(resp.message or "")
-      set_lines(buf, vim.list_extend(vim.split(msg, "\n", { plain = true }), footer))
+      set_lines(buf, vim.list_extend(vim.split(msg, "\n", { plain = true }), footer_lines(all, M.current.names)))
       if vim.api.nvim_win_is_valid(win) then
         pcall(vim.api.nvim_win_set_cursor, win, { 1, 0 })
       end
@@ -307,7 +449,13 @@ function M.open(all)
         return
       end
       M.current.handle = nil
-      set_lines(buf, vim.list_extend({ "", "# The AI could not write a message: " .. tostring(err):gsub("\n", " "), "# Write one yourself." }, footer))
+      set_lines(
+        buf,
+        vim.list_extend(
+          { "", "# The AI could not write a message: " .. tostring(err):gsub("\n", " "), "# Write one yourself." },
+          footer
+        )
+      )
     end,
   })
 end

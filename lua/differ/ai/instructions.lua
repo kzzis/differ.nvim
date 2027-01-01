@@ -12,8 +12,8 @@ function M.text(access)
     "Answer in the language of the question.",
     "Whenever your answer points at code, put EVERY such location in `references`:",
     "`file` is the path relative to the repository root (for example src/Catalog/ProductRepository.cs, never a bare file name),",
-    "`line` is 1-based, add `end_line` for a range (keep ranges short), `side` is \"new\" for lines of the current file",
-    "or \"old\" for removed lines, and `description` says in a few words why the location matters.",
+    '`line` is 1-based, add `end_line` for a range (keep ranges short), `side` is "new" for lines of the current file',
+    'or "old" for removed lines, and `description` says in a few words why the location matters.',
     "Also write each location in the text as `path:line`.",
     "The answer is shown in a narrow side pane: use short paragraphs and bullet lists; use a table only for a small comparison with at most three short columns.",
     "When the user asks you to change code (fix, add, rename, refactor, ...), you still cannot modify files yourself:",
@@ -104,7 +104,12 @@ function M.parse(text)
   local body = vim.trim(text):match("^```%w*\n(.-)\n?```$") or text
   local ok, decoded = pcall(vim.json.decode, body, { luanil = { object = true, array = true } })
   if ok and type(decoded) == "table" and type(decoded.message) == "string" then
-    return { message = decoded.message, references = decoded.references or {}, edits = decoded.edits, tour = decoded.tour }
+    return {
+      message = decoded.message,
+      references = decoded.references or {},
+      edits = decoded.edits,
+      tour = decoded.tour,
+    }
   end
   return { message = text, references = {} }
 end

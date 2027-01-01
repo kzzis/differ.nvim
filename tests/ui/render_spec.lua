@@ -70,7 +70,8 @@ describe("ui.diff.render", function()
   it("renders placeholders for binary, empty and missing files", function()
     local b = diff_ui.render({ path = "i.png", status = "M", binary = true, added = 0, deleted = 0, hunks = {} })
     assert.are.equal("Binary file: no text diff", b.lines[3])
-    local e = diff_ui.render({ path = "n", old_path = "o", status = "R", binary = false, added = 0, deleted = 0, hunks = {} })
+    local e =
+      diff_ui.render({ path = "n", old_path = "o", status = "R", binary = false, added = 0, deleted = 0, hunks = {} })
     assert.are.equal("o → n  (R)  +0 -0", e.lines[1])
     assert.are.equal("(no content changes)", e.lines[3])
     assert.are.same({ "No changes" }, diff_ui.render(nil).lines)
@@ -138,7 +139,8 @@ describe("ui.diff syntax marks", function()
   end)
 
   it("ignores unknown file types", function()
-    local r = diff_ui.render(gdiff.parse("diff --git a/x.zzz b/x.zzz\n--- a/x.zzz\n+++ b/x.zzz\n@@ -1 +1 @@\n-a\n+b\n")[1])
+    local r =
+      diff_ui.render(gdiff.parse("diff --git a/x.zzz b/x.zzz\n--- a/x.zzz\n+++ b/x.zzz\n@@ -1 +1 @@\n-a\n+b\n")[1])
     diff_ui.syntax_marks(r, "x.zzz")
     assert.are.equal(0, #r.marks)
   end)
@@ -162,7 +164,10 @@ describe("ui.files.render", function()
     assert.are.equal("I ProductRepository.cs src/Shop.Service/", l[4])
     assert.are.equal("I new.lua n/ ← old.lua", l[5])
     assert.are.equal("I gone.txt", l[6])
-    assert.are.same({ { 2, "??", "DiagnosticInfo" }, { 3, "M", "Changed" }, { 4, "R", "Changed" }, { 5, "D", "Removed" } }, virts)
+    assert.are.same(
+      { { 2, "??", "DiagnosticInfo" }, { 3, "M", "Changed" }, { 4, "R", "Changed" }, { 5, "D", "Removed" } },
+      virts
+    )
     assert.are.same({ 0, 0, 11, "Title" }, marks[1])
     assert.are.same({ 2, 0, 1, "Iconmd" }, marks[2]) -- icon highlight from the provider
     local dir
@@ -273,7 +278,8 @@ describe("ui.files.render tree view", function()
   end)
 
   it("shortens long directory names and works without icons", function()
-    local deep = { { path = "averyveryverylongdirectoryname/x.lua", status = "M", added = 1, deleted = 0, binary = false } }
+    local deep =
+      { { path = "averyveryverylongdirectoryname/x.lua", status = "M", added = 1, deleted = 0, binary = false } }
     local l = files_ui.render(deep, { width = 20, view = "tree", icon = function() end, dir_icon = function() end })
     assert.are.equal("▾ averyveryverylon…", l[3])
     assert.is_true(vim.fn.strdisplaywidth(l[3]) <= 19)
@@ -323,7 +329,10 @@ describe("ui.files.render tree view", function()
   it("a closed directory hides its subdirectories, which keep their own state", function()
     local o = vim.tbl_extend("force", opts, { collapsed = { ["lua/differ"] = true, ["lua/differ/ui"] = true } })
     local l, _, _, map = files_ui.render(list, o)
-    assert.are.same({ "Changes (5)", "", "▸ D lua/differ/", "▾ D tests/", "    I files_spec.lua", "  I README.md" }, l)
+    assert.are.same(
+      { "Changes (5)", "", "▸ D lua/differ/", "▾ D tests/", "    I files_spec.lua", "  I README.md" },
+      l
+    )
     assert.are.equal("lua/differ", map.hidden[2])
     assert.are.equal("lua/differ", map.hidden[3]) -- the outermost closed directory
     assert.are.equal(3, files_ui.line_of(map, 4))

@@ -62,7 +62,13 @@ describe("ai.prompt", function()
 end)
 
 describe("ai.prompt.build with an earlier exchange", function()
-  local base = { question = "and then?", scope = "one hunk", root = "/r", base = "HEAD", sections = { { path = "a.lua", status = "M", text = "@@" } } }
+  local base = {
+    question = "and then?",
+    scope = "one hunk",
+    root = "/r",
+    base = "HEAD",
+    sections = { { path = "a.lua", status = "M", text = "@@" } },
+  }
 
   it("puts the earlier note before the question", function()
     local input = vim.tbl_extend("force", base, { earlier = { question = "why?", answer = "because" } })

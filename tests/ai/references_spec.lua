@@ -50,6 +50,9 @@ describe("ai.references.extract with bare files", function()
 
   it("does not duplicate a path:line token", function()
     local r = references.extract("src/a.lua:12 and src/b.lua", { bare = true })
-    assert.are.same({ { "src/a.lua", 12 }, { "src/b.lua", nil } }, { { r[1].file, r[1].line }, { r[2].file, r[2].line } })
+    assert.are.same(
+      { { "src/a.lua", 12 }, { "src/b.lua", nil } },
+      { { r[1].file, r[1].line }, { r[2].file, r[2].line } }
+    )
   end)
 end)

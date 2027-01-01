@@ -38,7 +38,10 @@ M.DEFS = {
       type = "object",
       properties = {
         pattern = { type = "string", description = "Extended regular expression (POSIX ERE)" },
-        path = { type = "string", description = "Only search below this directory or in this file (relative to the root)" },
+        path = {
+          type = "string",
+          description = "Only search below this directory or in this file (relative to the root)",
+        },
       },
       required = { "pattern" },
     },
@@ -114,7 +117,13 @@ function M.run(name, input, ctx, cb)
   if name == "read_file" then
     local r, err = navigation.resolve(ctx.root, input.path)
     if not r then
-      return done(("Cannot read %s: %s"):format(tostring(input.path), err == "outside" and "outside the repository" or "no such file"), true)
+      return done(
+        ("Cannot read %s: %s"):format(
+          tostring(input.path),
+          err == "outside" and "outside the repository" or "no such file"
+        ),
+        true
+      )
     end
     if refused(r.rel, ctx.exclude) then
       return done(r.rel .. " is excluded from the AI context", true)
@@ -124,7 +133,8 @@ function M.run(name, input, ctx, cb)
       return done("Cannot read " .. r.rel, true)
     end
     local first = math.max(1, math.floor(tonumber(input.start_line) or 1))
-    local last = math.min(#lines, math.floor(tonumber(input.end_line) or (first + MAX_READ_LINES - 1)), first + MAX_READ_LINES - 1)
+    local last =
+      math.min(#lines, math.floor(tonumber(input.end_line) or (first + MAX_READ_LINES - 1)), first + MAX_READ_LINES - 1)
     if #lines == 0 then
       return done(r.rel .. " is empty")
     end
@@ -138,7 +148,8 @@ function M.run(name, input, ctx, cb)
       end
       out[#out + 1] = ("%d\t%s"):format(l, lines[l])
     end
-    local tail = last < #lines and ("\n[lines %d-%d of %d; ask for more with start_line]"):format(first, last, #lines) or ""
+    local tail = last < #lines and ("\n[lines %d-%d of %d; ask for more with start_line]"):format(first, last, #lines)
+      or ""
     return done(cap(table.concat(out, "\n")) .. tail)
   end
 

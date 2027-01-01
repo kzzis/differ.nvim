@@ -193,7 +193,10 @@ end
 local function signature(files)
   local parts = {}
   for _, f in ipairs(files) do
-    parts[#parts + 1] = table.concat({ f.path, f.old_path or "", f.status, f.added, f.deleted, tostring(f.binary), tostring(f.staged) }, "\1")
+    parts[#parts + 1] = table.concat(
+      { f.path, f.old_path or "", f.status, f.added, f.deleted, tostring(f.binary), tostring(f.staged) },
+      "\1"
+    )
     for _, h in ipairs(f.hunks) do
       parts[#parts + 1] = h.old_start .. "," .. h.new_start
       for _, l in ipairs(h.lines) do
@@ -277,7 +280,11 @@ function M.toggle_dir(target, open)
     return
   end
   if S.files_view ~= "tree" then
-    return notify("Directories can be opened and closed in the tree view (" .. (config.options.keys.files_view or ":Differ files tree") .. ")")
+    return notify(
+      "Directories can be opened and closed in the tree view ("
+        .. (config.options.keys.files_view or ":Differ files tree")
+        .. ")"
+    )
   end
   local win = S.layout.wins.files
   if not target then
@@ -310,7 +317,11 @@ function M.toggle_all_dirs(open)
     return
   end
   if S.files_view ~= "tree" then
-    return notify("Directories can be opened and closed in the tree view (" .. (config.options.keys.files_view or ":Differ files tree") .. ")")
+    return notify(
+      "Directories can be opened and closed in the tree view ("
+        .. (config.options.keys.files_view or ":Differ files tree")
+        .. ")"
+    )
   end
   for k in pairs(S.collapsed) do
     S.collapsed[k] = nil
@@ -441,7 +452,11 @@ local function dock_chat()
     return
   end
   local L, cur = s.layout, vim.api.nvim_get_current_win()
-  if s.side and win_ok(L.wins.chat) and vim.api.nvim_win_get_tabpage(L.wins.chat) == vim.api.nvim_get_current_tabpage() then
+  if
+    s.side
+    and win_ok(L.wins.chat)
+    and vim.api.nvim_win_get_tabpage(L.wins.chat) == vim.api.nvim_get_current_tabpage()
+  then
     if not layout.pane_of(L, cur) then
       s.side.win = cur
     end
@@ -667,7 +682,13 @@ function M.next_pane(dir)
   local order = {}
   local here = vim.api.nvim_get_current_tabpage()
   local wins = S.layout.wins
-  for _, w in ipairs({ S.side and S.side.win or -1, wins.files or -1, wins.diff or -1, wins.chat or -1, wins.input or -1 }) do
+  for _, w in ipairs({
+    S.side and S.side.win or -1,
+    wins.files or -1,
+    wins.diff or -1,
+    wins.chat or -1,
+    wins.input or -1,
+  }) do
     if win_ok(w) and vim.api.nvim_win_get_tabpage(w) == here then
       order[#order + 1] = w
     end
@@ -829,8 +850,12 @@ local function setup_keymaps()
     map(buf, "refresh", M.refresh, "refresh")
   end
   for _, buf in ipairs({ S.layout.bufs.files, S.layout.bufs.diff, S.layout.bufs.chat, S.layout.bufs.input }) do
-    map(buf, "next_pane", function() M.next_pane(1) end, "next pane (zoomed: show it full screen)")
-    map(buf, "prev_pane", function() M.next_pane(-1) end, "previous pane (zoomed: show it full screen)")
+    map(buf, "next_pane", function()
+      M.next_pane(1)
+    end, "next pane (zoomed: show it full screen)")
+    map(buf, "prev_pane", function()
+      M.next_pane(-1)
+    end, "previous pane (zoomed: show it full screen)")
     map(buf, "zoom", M.zoom, "show this pane full screen / the panes shown before")
     map(buf, "toggle_chat", M.toggle_chat, "toggle chat")
     map(buf, "toggle_files", M.toggle_files, "toggle file list")
@@ -841,11 +866,19 @@ local function setup_keymaps()
   local function click(buf, lhs, fn, desc)
     vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, desc = "differ: " .. desc })
   end
-  click(b.files, "<LeftRelease>", function() M.click_files(false) end, "select file")
-  click(b.files, "<2-LeftMouse>", function() M.click_files(true) end, "open file diff")
+  click(b.files, "<LeftRelease>", function()
+    M.click_files(false)
+  end, "select file")
+  click(b.files, "<2-LeftMouse>", function()
+    M.click_files(true)
+  end, "open file diff")
   click(b.chat, "<LeftRelease>", M.click_chat, "open reference")
-  map(b.diff, "explain", function() M.explain_ask() end, "explain the hunk (type a question)")
-  map(b.diff, "explain_quick", function() M.explain() end, "explain the hunk (default question)")
+  map(b.diff, "explain", function()
+    M.explain_ask()
+  end, "explain the hunk (type a question)")
+  map(b.diff, "explain_quick", function()
+    M.explain()
+  end, "explain the hunk (default question)")
   for name, fn in pairs({ explain = M.explain_ask, explain_quick = M.explain }) do
     if keys[name] then
       vim.keymap.set("x", keys[name], function()
@@ -860,10 +893,18 @@ local function setup_keymaps()
       end, { buffer = b.diff, nowait = true, silent = true, desc = "differ: explain the selected lines" })
     end
   end
-  map(b.diff, "explain_toggle", function() M.explain_toggle() end, "show / hide the notes")
-  map(b.diff, "comment", function() M.comment() end, "comment on the line")
-  map(b.diff, "comments", function() M.comments_list() end, "list the comments")
-  map(b.diff, "comment_submit", function() M.comment_submit() end, "send the comments as a change request")
+  map(b.diff, "explain_toggle", function()
+    M.explain_toggle()
+  end, "show / hide the notes")
+  map(b.diff, "comment", function()
+    M.comment()
+  end, "comment on the line")
+  map(b.diff, "comments", function()
+    M.comments_list()
+  end, "list the comments")
+  map(b.diff, "comment_submit", function()
+    M.comment_submit()
+  end, "send the comments as a change request")
   if keys.comment then
     vim.keymap.set("x", keys.comment, function()
       local a, c = vim.fn.line("v"), vim.fn.line(".")
@@ -872,10 +913,18 @@ local function setup_keymaps()
     end, { buffer = b.diff, nowait = true, silent = true, desc = "differ: comment on the selected lines" })
   end
   map(b.files, "open", on_files_open, "show diff")
-  map(b.files, "files_view", function() M.files_view() end, "switch list / tree view")
-  map(b.files, "toggle_dir", function() M.toggle_dir() end, "open / close the directory")
-  map(b.files, "close_dirs", function() M.toggle_all_dirs(false) end, "close all directories")
-  map(b.files, "open_dirs", function() M.toggle_all_dirs(true) end, "open all directories")
+  map(b.files, "files_view", function()
+    M.files_view()
+  end, "switch list / tree view")
+  map(b.files, "toggle_dir", function()
+    M.toggle_dir()
+  end, "open / close the directory")
+  map(b.files, "close_dirs", function()
+    M.toggle_all_dirs(false)
+  end, "close all directories")
+  map(b.files, "open_dirs", function()
+    M.toggle_all_dirs(true)
+  end, "open all directories")
   map(b.diff, "open", M.open_source, "jump to source")
   for _, buf in ipairs({ b.files, b.diff }) do
     map(buf, "next_hunk", function()
@@ -904,8 +953,12 @@ local function setup_keymaps()
   })
   for _, buf in ipairs(panes) do
     map(buf, "cancel", M.cancel, "cancel the AI request")
-    map(buf, "lazygit", function() require("differ.lazygit").open() end, "open lazygit")
-    map(buf, "commit", function() require("differ.review.commit").open() end, "draft the commit message with the AI")
+    map(buf, "lazygit", function()
+      require("differ.lazygit").open()
+    end, "open lazygit")
+    map(buf, "commit", function()
+      require("differ.review.commit").open()
+    end, "draft the commit message with the AI")
     map(buf, "terminal", M.terminal, "continue in the AI tool's own UI")
   end
   map(b.chat, "open_ref", M.open_ref, "show the referenced code")
@@ -915,7 +968,9 @@ local function setup_keymaps()
   map(b.chat, "undo_edit", M.undo_edit, "undo the applied change")
   for _, buf in ipairs({ b.chat, b.diff }) do
     map(buf, "terminal_log", M.terminal_log, "show the last output of the AI tool's UI")
-    map(buf, "terminal_edit", function() M.edit(nil, true) end, "continue the edit session")
+    map(buf, "terminal_edit", function()
+      M.edit(nil, true)
+    end, "continue the edit session")
   end
   map(b.chat, "next_turn", function()
     M.step_turn(1)
@@ -927,7 +982,12 @@ local function setup_keymaps()
   -- Question box (below the chat pane)
   local input_opts = { buffer = b.input, silent = true }
   if keys.input_submit then
-    vim.keymap.set({ "i", "n" }, keys.input_submit, M.submit_input, vim.tbl_extend("force", input_opts, { desc = "differ: send" }))
+    vim.keymap.set(
+      { "i", "n" },
+      keys.input_submit,
+      M.submit_input,
+      vim.tbl_extend("force", input_opts, { desc = "differ: send" })
+    )
   end
   if keys.input_newline then
     vim.keymap.set("i", keys.input_newline, function()
@@ -953,7 +1013,9 @@ local function setup_keymaps()
     M.ask("hunk")
   end, "ask about the hunk")
   map(b.chat, "ask", M.ask_followup, "follow-up question")
-  map(b.chat, "tour", function() M.tour() end, "walk through the code step by step")
+  map(b.chat, "tour", function()
+    M.tour()
+  end, "walk through the code step by step")
   if keys.ask then
     vim.keymap.set("x", keys.ask, function()
       local a, c = vim.fn.line("v"), vim.fn.line(".")
@@ -981,7 +1043,8 @@ function M.update_input_bar()
   if s.pending and s.pending.tour then
     target, placeholder = "tour of " .. s.pending.label, tour.DEFAULT_QUESTION
   elseif s.pending then
-    target, placeholder = "about " .. s.pending.label .. (s.pending.note and " (with the note)" or ""), "Type your question…"
+    target, placeholder =
+      "about " .. s.pending.label .. (s.pending.note and " (with the note)" or ""), "Type your question…"
   elseif #s.conv.entries > 0 then
     target, placeholder = "follow-up", "Ask a follow-up…"
   else
@@ -998,12 +1061,22 @@ function M.update_input_bar()
     if keys.input_newline then
       hints[#hints + 1] = esc(keys.input_newline) .. " newline"
     end
-    vim.wo[win].winbar = "%#DifferUserTitle# ↳ " .. esc(target) .. "%*%=%#DifferMeta#" .. table.concat(hints, " · ") .. " %*"
+    vim.wo[win].winbar = "%#DifferUserTitle# ↳ "
+      .. esc(target)
+      .. "%*%=%#DifferMeta#"
+      .. table.concat(hints, " · ")
+      .. " %*"
   end
   vim.api.nvim_buf_clear_namespace(buf, INPUT_NS, 0, -1)
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   if #lines == 1 and lines[1] == "" then
-    vim.api.nvim_buf_set_extmark(buf, INPUT_NS, 0, 0, { virt_text = { { placeholder, "DifferMeta" } }, virt_text_pos = "overlay" })
+    vim.api.nvim_buf_set_extmark(
+      buf,
+      INPUT_NS,
+      0,
+      0,
+      { virt_text = { { placeholder, "DifferMeta" } }, virt_text_pos = "overlay" }
+    )
   end
 end
 
@@ -1070,7 +1143,15 @@ local function resolve_range(s, range)
     end
   end
   local header = s.rendered.hunks[hi]
-  return { file = file, hi = hi, hunk = file.hunks[hi], first = first_row - header, last = last_row - header, first_row = first_row, last_row = last_row }
+  return {
+    file = file,
+    hi = hi,
+    hunk = file.hunks[hi],
+    first = first_row - header,
+    last = last_row - header,
+    first_row = first_row,
+    last_row = last_row,
+  }
 end
 
 ---@class DifferAskOpts
@@ -1104,7 +1185,10 @@ function M.ask(scope, range, opts)
     return notify("The review UI is not open (:Differ)", vim.log.levels.WARN)
   end
   if s.conv.busy then
-    return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")", vim.log.levels.WARN)
+    return notify(
+      "The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")",
+      vim.log.levels.WARN
+    )
   end
   if scope == "repo" then
     return begin(s, { repo = true, label = "the repository" }, opts)
@@ -1197,11 +1281,17 @@ function M.ask_code(buf, range, whole, opts)
 
   local function finish(s)
     if s.conv.busy then
-      return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")", vim.log.levels.WARN)
+      return notify(
+        "The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")",
+        vim.log.levels.WARN
+      )
     end
     local root = nav.realpath(s.root)
     if not (root and nav.within(root, abs) and abs ~= root) then
-      return notify(vim.fn.fnamemodify(name, ":~:.") .. " is outside the repository under review (" .. s.root .. ")", vim.log.levels.WARN)
+      return notify(
+        vim.fn.fnamemodify(name, ":~:.") .. " is outside the repository under review (" .. s.root .. ")",
+        vim.log.levels.WARN
+      )
     end
     local ctx, err = context.code(abs:sub(#root + 2), lines, first, last, config.options.ai.exclude)
     if not ctx then
@@ -1338,13 +1428,20 @@ function M.submit(text)
     return false
   end
   if s.conv.busy then
-    notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")", vim.log.levels.WARN)
+    notify(
+      "The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")",
+      vim.log.levels.WARN
+    )
     return false
   end
   local cfg = config.options
   local args
   if (s.pending and s.pending.repo) or (not s.pending and #s.conv.entries == 0 and cfg.ai.history) then
-    args = { question = text, prompt = prompt.repository({ question = text, root = s.root, base = s.base }), label = "the repository" }
+    args = {
+      question = text,
+      prompt = prompt.repository({ question = text, root = s.root, base = s.base }),
+      label = "the repository",
+    }
   elseif s.pending and not s.pending.followup then
     local ctx = s.pending
     local built, truncated = prompt.build({
@@ -1358,13 +1455,19 @@ function M.submit(text)
       kind = ctx.kind,
     })
     if truncated then
-      notify("The " .. (ctx.kind == "code" and "code" or "diff") .. " was truncated to ai.max_context_chars", vim.log.levels.WARN)
+      notify(
+        "The " .. (ctx.kind == "code" and "code" or "diff") .. " was truncated to ai.max_context_chars",
+        vim.log.levels.WARN
+      )
     end
     args = { question = text, prompt = built, label = ctx.label, meta = ctx.meta }
   elseif #s.conv.entries > 0 then
     args = { question = text, prompt = prompt.followup(text), label = "follow-up" }
   else
-    notify("Choose what to ask about first: press " .. (cfg.keys.ask or "a") .. " on a hunk, a selection or a file", vim.log.levels.WARN)
+    notify(
+      "Choose what to ask about first: press " .. (cfg.keys.ask or "a") .. " on a hunk, a selection or a file",
+      vim.log.levels.WARN
+    )
     return false
   end
   args.prompt = with_edit_report(s, args.prompt)
@@ -1508,14 +1611,17 @@ function M.explain(question, range)
       notify("Explanation failed: " .. tostring(body), vim.log.levels.WARN)
     end
   end
-  s.explain.handles[key] = s.explain.adapter:send({ prompt = text, question = question, meta = ctx.meta, cwd = s.root }, {
-    on_complete = function(resp)
-      settle("done", resp.message)
-    end,
-    on_error = function(msg)
-      settle("error", msg)
-    end,
-  })
+  s.explain.handles[key] = s.explain.adapter:send(
+    { prompt = text, question = question, meta = ctx.meta, cwd = s.root },
+    {
+      on_complete = function(resp)
+        settle("done", resp.message)
+      end,
+      on_error = function(msg)
+        settle("error", msg)
+      end,
+    }
+  )
 end
 
 --- Same, asking your own question (a box with the default question filled in).
@@ -1614,7 +1720,12 @@ end
 
 ---@param c DifferComment
 local function comment_line(c)
-  return string.format("%s — %s%s", comments.label(c), (c.text:gsub("%s*\n%s*", " ")), c.outdated and "  (outdated)" or "")
+  return string.format(
+    "%s — %s%s",
+    comments.label(c),
+    (c.text:gsub("%s*\n%s*", " ")),
+    c.outdated and "  (outdated)" or ""
+  )
 end
 
 --- Choose a comment to jump to, edit or delete.
@@ -1644,7 +1755,10 @@ function M.comments_list()
         return M.draw_notes()
       end
       if c.outdated then
-        return notify("The code of this comment has changed; it stays in the request with its quoted lines", vim.log.levels.WARN)
+        return notify(
+          "The code of this comment has changed; it stays in the request with its quoted lines",
+          vim.log.levels.WARN
+        )
       end
       for i, f in ipairs(s.files) do
         if f.path == c.path then
@@ -1707,7 +1821,10 @@ function M.comment_submit()
     end
     if t.id == "chat" then
       if s.conv.busy then
-        return notify("The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")", vim.log.levels.WARN)
+        return notify(
+          "The AI is still answering (cancel with " .. (config.options.keys.cancel or ":Differ cancel") .. ")",
+          vim.log.levels.WARN
+        )
       end
       show_chat()
       s.conv:ask({
@@ -1812,9 +1929,11 @@ function M.attach_snippets(entry)
     local show = config.options.review.preview_edits and beside
     notify(
       string.format("The AI proposes %d change%s", #entry.edits, #entry.edits == 1 and "" or "s")
-        .. (show and " — shown in the code"
+        .. (
+          show and " — shown in the code"
           or keys.open_ref and (" (" .. keys.open_ref .. " on one in the chat shows it in the code)")
-          or "")
+          or ""
+        )
     )
     if show and not entry.tour then
       vim.schedule(function()
@@ -1875,7 +1994,6 @@ function M.attach_snippets(entry)
     end
   end
 end
-
 
 --- Return the centre pane from a shown source to the diff.
 function M.back()
@@ -1952,13 +2070,43 @@ local function enter_source_view(buf, title, line, end_line, focus)
   local maps = {
     { back, M.back },
     { "q", M.back },
-    { k.next_hunk, function() M.step_hunk(1, vim.v.count1) end },
-    { k.prev_hunk, function() M.step_hunk(-1, vim.v.count1) end },
-    { k.next_file, function() M.step_file(1) end },
-    { k.prev_file, function() M.step_file(-1) end },
+    {
+      k.next_hunk,
+      function()
+        M.step_hunk(1, vim.v.count1)
+      end,
+    },
+    {
+      k.prev_hunk,
+      function()
+        M.step_hunk(-1, vim.v.count1)
+      end,
+    },
+    {
+      k.next_file,
+      function()
+        M.step_file(1)
+      end,
+    },
+    {
+      k.prev_file,
+      function()
+        M.step_file(-1)
+      end,
+    },
     { k.zoom, M.zoom },
-    { k.next_pane, function() M.next_pane(1) end },
-    { k.prev_pane, function() M.next_pane(-1) end },
+    {
+      k.next_pane,
+      function()
+        M.next_pane(1)
+      end,
+    },
+    {
+      k.prev_pane,
+      function()
+        M.next_pane(-1)
+      end,
+    },
   }
   s.view.map_buf, s.view.map_lhs = buf, {}
   local taken = {}
@@ -2032,7 +2180,13 @@ local function open_beside(abs, line, end_line, quiet)
   local s = S
   local win = s.side.win
   local here = vim.api.nvim_get_current_tabpage()
-  if not (win_ok(win) and vim.api.nvim_win_get_tabpage(win) == here and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "") then
+  if
+    not (
+      win_ok(win)
+      and vim.api.nvim_win_get_tabpage(win) == here
+      and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == ""
+    )
+  then
     win = vim.iter(vim.api.nvim_tabpage_list_wins(here)):find(function(w)
       return not layout.pane_of(s.layout, w)
         and vim.api.nvim_win_get_config(w).relative == ""
@@ -2157,15 +2311,36 @@ function M.tour_goto(entry, i)
       end
       tour.draw(win, step, i, #entry.tour, table.concat(hint, " · "))
       step_keys(s.tour, vim.api.nvim_win_get_buf(win), {
-        { keys.tour_next, function() M.tour_step(1) end, "next step of the tour" },
-        { keys.tour_prev, function() M.tour_step(-1) end, "previous step of the tour" },
-        { keys.tour_end, function() M.tour_end() end, "end the tour" },
+        {
+          keys.tour_next,
+          function()
+            M.tour_step(1)
+          end,
+          "next step of the tour",
+        },
+        {
+          keys.tour_prev,
+          function()
+            M.tour_step(-1)
+          end,
+          "previous step of the tour",
+        },
+        {
+          keys.tour_end,
+          function()
+            M.tour_end()
+          end,
+          "end the tour",
+        },
       })
     end
   else
     notify(
-      ("Step %d: %s"):format(i, err == "outside" and ("refused, " .. step.file .. " is outside the repository") or ("file not found: " .. step.file))
-        .. " (:Differ tour next goes on)",
+      ("Step %d: %s"):format(
+        i,
+        err == "outside" and ("refused, " .. step.file .. " is outside the repository")
+          or ("file not found: " .. step.file)
+      ) .. " (:Differ tour next goes on)",
       vim.log.levels.WARN
     )
   end
@@ -2217,7 +2392,10 @@ function M.tour_step(dir)
   if i < 1 then
     return notify("This is the first step")
   elseif i > #t.entry.tour then
-    return notify("This was the last step" .. (config.options.keys.tour_end and (" (" .. config.options.keys.tour_end .. " ends the tour)") or ""))
+    return notify(
+      "This was the last step"
+        .. (config.options.keys.tour_end and (" (" .. config.options.keys.tour_end .. " ends the tour)") or "")
+    )
   end
   M.tour_goto(t.entry, i)
 end
@@ -2273,12 +2451,48 @@ function M.preview_goto(entry, i)
   local keys = config.options.keys
   preview.draw(win, ed, line, i, #entry.edits, preview.hint(ed, i, #entry.edits))
   step_keys(s.preview, vim.api.nvim_win_get_buf(win), {
-    { keys.apply_edit, function() M.apply_edit() end, "apply the proposed change" },
-    { keys.reject_edit, function() M.reject_edit() end, "reject the proposed change" },
-    { keys.undo_edit, function() M.undo_edit() end, "undo the applied change" },
-    { keys.tour_next, function() M.preview_step(1) end, "next proposed change" },
-    { keys.tour_prev, function() M.preview_step(-1) end, "previous proposed change" },
-    { keys.tour_end, function() M.preview_end() end, "stop showing the proposed changes" },
+    {
+      keys.apply_edit,
+      function()
+        M.apply_edit()
+      end,
+      "apply the proposed change",
+    },
+    {
+      keys.reject_edit,
+      function()
+        M.reject_edit()
+      end,
+      "reject the proposed change",
+    },
+    {
+      keys.undo_edit,
+      function()
+        M.undo_edit()
+      end,
+      "undo the applied change",
+    },
+    {
+      keys.tour_next,
+      function()
+        M.preview_step(1)
+      end,
+      "next proposed change",
+    },
+    {
+      keys.tour_prev,
+      function()
+        M.preview_step(-1)
+      end,
+      "previous proposed change",
+    },
+    {
+      keys.tour_end,
+      function()
+        M.preview_end()
+      end,
+      "stop showing the proposed changes",
+    },
   })
   render_chat()
 end
@@ -2512,7 +2726,10 @@ function M.terminal(opts)
     return false
   end
   if s.conv.busy then
-    notify("The AI is still answering; wait or cancel first (the session cannot be used twice at once)", vim.log.levels.WARN)
+    notify(
+      "The AI is still answering; wait or cancel first (the session cannot be used twice at once)",
+      vim.log.levels.WARN
+    )
     return false
   end
   local adapter = s.conv.adapter
@@ -2658,7 +2875,12 @@ function M.terminal_log()
   vim.wo[win].winbar = "%#DifferMeta# ◂ q back to the chat %*  " .. product() .. " output"
   s.log_view = { prev_width = prev_width, buf = buf }
   for _, lhs in ipairs({ "q", "<BS>" }) do
-    vim.keymap.set("n", lhs, M.terminal_log_close, { buffer = buf, silent = true, nowait = true, desc = "differ: back to the chat" })
+    vim.keymap.set(
+      "n",
+      lhs,
+      M.terminal_log_close,
+      { buffer = buf, silent = true, nowait = true, desc = "differ: back to the chat" }
+    )
   end
   vim.api.nvim_set_current_win(win)
   vim.cmd("stopinsert")
@@ -2770,7 +2992,10 @@ function M.apply_edit()
     return notify("No proposed change on this line")
   end
   if ed.state == "applied" then
-    return notify("Already applied" .. (config.options.keys.undo_edit and (" (" .. config.options.keys.undo_edit .. " undoes it)") or ""))
+    return notify(
+      "Already applied"
+        .. (config.options.keys.undo_edit and (" (" .. config.options.keys.undo_edit .. " undoes it)") or "")
+    )
   end
   local ok = apply_one(s, ed)
   if ok then
@@ -2799,7 +3024,10 @@ function M.reject_edit()
   end
   if ed.state == "applied" then
     local undo = config.options.keys.undo_edit
-    return notify("Already applied; " .. (undo and (undo .. " undoes it") or "undo it in the file (or with git)"), vim.log.levels.WARN)
+    return notify(
+      "Already applied; " .. (undo and (undo .. " undoes it") or "undo it in the file (or with git)"),
+      vim.log.levels.WARN
+    )
   end
   ed.state, ed.error = "rejected", nil
   s.edit_events = s.edit_events or {}
@@ -2903,115 +3131,118 @@ function M.open(opts)
   end
   opening = true
   local cfg = config.options
-  git.changes({ cwd = opts.cwd, base = cfg.git.base, include_untracked = cfg.git.include_untracked }, function(changes, err)
-    opening = false
-    if not changes then
-      return notify(err, vim.log.levels.ERROR)
-    end
-    if #changes.files == 0 and not opts.allow_empty then
-      if not cfg.ai.history then
-        return notify("No changes to review")
+  git.changes(
+    { cwd = opts.cwd, base = cfg.git.base, include_untracked = cfg.git.include_untracked },
+    function(changes, err)
+      opening = false
+      if not changes then
+        return notify(err, vim.log.levels.ERROR)
       end
-      notify("No changes to review; you can still ask about the repository and its history")
-    end
-    local ok_ai, adapter = pcall(require("differ.ai").new, cfg, changes.root)
-    if not ok_ai then
-      return notify(tostring(adapter), vim.log.levels.ERROR)
-    end
-    S = {
-      layout = opts.side and layout.new() or layout.open(cfg),
-      side = opts.side and {} or nil,
-      root = changes.root,
-      base = changes.base,
-      files = changes.files,
-      files_view = last_files_view or (cfg.ui.files_view == "tree" and "tree" or "list"),
-      collapsed = (function()
-        closed_dirs[changes.root] = closed_dirs[changes.root] or {}
-        return closed_dirs[changes.root]
-      end)(),
-      selected = 1,
-      rendered = diff_ui.render(nil),
-      refreshing = false,
-      dirty = false,
-      sig = signature(changes.files),
-      refmap = {},
-      explain = { notes = {}, visible = true, handles = {} },
-      comments = {},
-      comment_seq = 0,
-      conv = conversation.new(adapter, function()
-        render_chat()
-      end),
-    }
-    chat_ui.setup_highlights()
-    vim.api.nvim_create_autocmd("ColorScheme", { group = augroup, callback = chat_ui.setup_highlights })
-    S.conv.on_done = M.attach_snippets
-    M.update_bar()
-    S.conv.root = changes.root
-    vim.api.nvim_create_autocmd("WinResized", {
-      group = augroup,
-      callback = function()
-        local w = S and S.layout.wins.chat
-        if w and win_ok(w) and vim.api.nvim_win_get_width(w) ~= S.chat_width then
-          S.chat_width = vim.api.nvim_win_get_width(w)
+      if #changes.files == 0 and not opts.allow_empty then
+        if not cfg.ai.history then
+          return notify("No changes to review")
+        end
+        notify("No changes to review; you can still ask about the repository and its history")
+      end
+      local ok_ai, adapter = pcall(require("differ.ai").new, cfg, changes.root)
+      if not ok_ai then
+        return notify(tostring(adapter), vim.log.levels.ERROR)
+      end
+      S = {
+        layout = opts.side and layout.new() or layout.open(cfg),
+        side = opts.side and {} or nil,
+        root = changes.root,
+        base = changes.base,
+        files = changes.files,
+        files_view = last_files_view or (cfg.ui.files_view == "tree" and "tree" or "list"),
+        collapsed = (function()
+          closed_dirs[changes.root] = closed_dirs[changes.root] or {}
+          return closed_dirs[changes.root]
+        end)(),
+        selected = 1,
+        rendered = diff_ui.render(nil),
+        refreshing = false,
+        dirty = false,
+        sig = signature(changes.files),
+        refmap = {},
+        explain = { notes = {}, visible = true, handles = {} },
+        comments = {},
+        comment_seq = 0,
+        conv = conversation.new(adapter, function()
           render_chat()
-        end
-      end,
-    })
-    -- beside the code, the question box goes away with the chat (:q)
-    vim.api.nvim_create_autocmd("WinClosed", {
-      group = augroup,
-      callback = function(ev)
-        local s = S
-        if s and s.side and tonumber(ev.match) == s.layout.wins.chat then
-          vim.schedule(function()
-            if S == s and s.side and not win_ok(s.layout.wins.chat) then
-              layout.close_chat(s.layout)
-            end
-          end)
-        end
-      end,
-    })
-    -- the file list shortens directories to its width: redraw when the window is resized
-    vim.api.nvim_create_autocmd("WinResized", {
-      group = augroup,
-      callback = function()
-        local w = S and S.layout.wins.files
-        if w and win_ok(w) and vim.api.nvim_win_get_width(w) ~= S.files_width then
-          render_files()
-        end
-      end,
-    })
-    setup_keymaps()
-    render_chat()
-    M.update_input_bar()
-    render_files()
-    if #S.files > 0 then
-      M.select(S.files_map.order[1] or 1) -- the first file on screen
-    else
-      render_diff() -- "No changes"
-    end
-    if cfg.review.auto_refresh then
-      vim.api.nvim_create_autocmd({ "FocusGained", "BufWritePost" }, {
+        end),
+      }
+      chat_ui.setup_highlights()
+      vim.api.nvim_create_autocmd("ColorScheme", { group = augroup, callback = chat_ui.setup_highlights })
+      S.conv.on_done = M.attach_snippets
+      M.update_bar()
+      S.conv.root = changes.root
+      vim.api.nvim_create_autocmd("WinResized", {
         group = augroup,
         callback = function()
-          if M.get() then
-            M.refresh()
+          local w = S and S.layout.wins.chat
+          if w and win_ok(w) and vim.api.nvim_win_get_width(w) ~= S.chat_width then
+            S.chat_width = vim.api.nvim_win_get_width(w)
+            render_chat()
           end
         end,
       })
-      S.watch = require("differ.review.watch").start(changes.root, cfg.review.refresh_debounce_ms, function()
-        if M.get() then
-          M.refresh()
-        end
-      end)
+      -- beside the code, the question box goes away with the chat (:q)
+      vim.api.nvim_create_autocmd("WinClosed", {
+        group = augroup,
+        callback = function(ev)
+          local s = S
+          if s and s.side and tonumber(ev.match) == s.layout.wins.chat then
+            vim.schedule(function()
+              if S == s and s.side and not win_ok(s.layout.wins.chat) then
+                layout.close_chat(s.layout)
+              end
+            end)
+          end
+        end,
+      })
+      -- the file list shortens directories to its width: redraw when the window is resized
+      vim.api.nvim_create_autocmd("WinResized", {
+        group = augroup,
+        callback = function()
+          local w = S and S.layout.wins.files
+          if w and win_ok(w) and vim.api.nvim_win_get_width(w) ~= S.files_width then
+            render_files()
+          end
+        end,
+      })
+      setup_keymaps()
+      render_chat()
+      M.update_input_bar()
+      render_files()
+      if #S.files > 0 then
+        M.select(S.files_map.order[1] or 1) -- the first file on screen
+      else
+        render_diff() -- "No changes"
+      end
+      if cfg.review.auto_refresh then
+        vim.api.nvim_create_autocmd({ "FocusGained", "BufWritePost" }, {
+          group = augroup,
+          callback = function()
+            if M.get() then
+              M.refresh()
+            end
+          end,
+        })
+        S.watch = require("differ.review.watch").start(changes.root, cfg.review.refresh_debounce_ms, function()
+          if M.get() then
+            M.refresh()
+          end
+        end)
+      end
+      if opts.side then
+        dock_chat()
+      end
+      if opts.on_open then
+        opts.on_open(S)
+      end
     end
-    if opts.side then
-      dock_chat()
-    end
-    if opts.on_open then
-      opts.on_open(S)
-    end
-  end)
+  )
 end
 
 --- Re-read git changes; keeps the selected file and cursor positions where possible.
@@ -3026,56 +3257,59 @@ function M.refresh()
   local s = S
   s.refreshing = true
   local cfg = config.options
-  git.changes({ cwd = s.root, base = cfg.git.base, include_untracked = cfg.git.include_untracked }, function(changes, err)
-    s.refreshing = false
-    if S ~= s then
-      return -- closed meanwhile
-    end
-    if s.dirty then
-      s.dirty = false
-      vim.schedule(M.refresh)
-    end
-    if not changes then
-      return notify(err, vim.log.levels.ERROR)
-    end
-    local sig = signature(changes.files)
-    if sig == s.sig then
-      return -- nothing changed: leave the screen alone
-    end
-    s.sig = sig
-    local old = s.files[s.selected]
-    local old_path = old and old.path
-    local diff_win = s.layout.wins.diff
-    local cursor = win_ok(diff_win) and not s.view and vim.api.nvim_win_get_cursor(diff_win) or { 1, 0 }
+  git.changes(
+    { cwd = s.root, base = cfg.git.base, include_untracked = cfg.git.include_untracked },
+    function(changes, err)
+      s.refreshing = false
+      if S ~= s then
+        return -- closed meanwhile
+      end
+      if s.dirty then
+        s.dirty = false
+        vim.schedule(M.refresh)
+      end
+      if not changes then
+        return notify(err, vim.log.levels.ERROR)
+      end
+      local sig = signature(changes.files)
+      if sig == s.sig then
+        return -- nothing changed: leave the screen alone
+      end
+      s.sig = sig
+      local old = s.files[s.selected]
+      local old_path = old and old.path
+      local diff_win = s.layout.wins.diff
+      local cursor = win_ok(diff_win) and not s.view and vim.api.nvim_win_get_cursor(diff_win) or { 1, 0 }
 
-    s.files, s.root, s.base = changes.files, changes.root, changes.base
-    local idx = math.min(s.selected, math.max(#s.files, 1))
-    for i, f in ipairs(s.files) do
-      if f.path == old_path then
-        idx = i
-        break
+      s.files, s.root, s.base = changes.files, changes.root, changes.base
+      local idx = math.min(s.selected, math.max(#s.files, 1))
+      for i, f in ipairs(s.files) do
+        if f.path == old_path then
+          idx = i
+          break
+        end
+      end
+      s.selected = idx
+      for _, key in ipairs(explain.prune(s.explain.notes, s.files)) do
+        local handle = s.explain.handles[key]
+        if handle then
+          handle.cancel()
+          s.explain.handles[key] = nil
+        end
+      end
+      comments.reanchor(s.comments, s.files)
+      render_files()
+      render_diff()
+      if win_ok(s.layout.wins.files) and #s.files > 0 then
+        vim.api.nvim_win_set_cursor(s.layout.wins.files, { file_line(idx), 0 })
+      end
+      local same = s.files[idx] and s.files[idx].path == old_path
+      if win_ok(diff_win) and not s.view then
+        local row = same and math.min(cursor[1], #s.rendered.lines) or 1
+        vim.api.nvim_win_set_cursor(diff_win, { math.max(row, 1), 0 })
       end
     end
-    s.selected = idx
-    for _, key in ipairs(explain.prune(s.explain.notes, s.files)) do
-      local handle = s.explain.handles[key]
-      if handle then
-        handle.cancel()
-        s.explain.handles[key] = nil
-      end
-    end
-    comments.reanchor(s.comments, s.files)
-    render_files()
-    render_diff()
-    if win_ok(s.layout.wins.files) and #s.files > 0 then
-      vim.api.nvim_win_set_cursor(s.layout.wins.files, { file_line(idx), 0 })
-    end
-    local same = s.files[idx] and s.files[idx].path == old_path
-    if win_ok(diff_win) and not s.view then
-      local row = same and math.min(cursor[1], #s.rendered.lines) or 1
-      vim.api.nvim_win_set_cursor(diff_win, { math.max(row, 1), 0 })
-    end
-  end)
+  )
 end
 
 function M.close()

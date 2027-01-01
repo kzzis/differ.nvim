@@ -99,7 +99,13 @@ function M.draw(win, step, i, n, hint)
   end
   local width = vim.api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff
   local at = math.min(last, first + MAX_BELOW - 1)
-  vim.api.nvim_buf_set_extmark(buf, M.ns, at - 1, 0, { virt_lines = M.virt_lines(step, i, n, math.min(width, 100), hint) })
+  vim.api.nvim_buf_set_extmark(
+    buf,
+    M.ns,
+    at - 1,
+    0,
+    { virt_lines = M.virt_lines(step, i, n, math.min(width, 100), hint) }
+  )
   vim.api.nvim_win_call(win, function()
     vim.fn.winrestview({ topline = math.max(1, first - 5) }) -- some lines above, room for the text below
   end)

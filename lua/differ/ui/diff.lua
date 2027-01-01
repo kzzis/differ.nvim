@@ -43,7 +43,11 @@ function M.render(file)
 
   local name = file.old_path and (file.old_path .. " → " .. file.path) or file.path
   local suffix = file.binary and "" or string.format("  +%d -%d", file.added, file.deleted)
-  push(string.format("%s  (%s%s)%s", name, file.status, file.untracked and ", untracked" or "", suffix), "Title", { kind = "file" })
+  push(
+    string.format("%s  (%s%s)%s", name, file.status, file.untracked and ", untracked" or "", suffix),
+    "Title",
+    { kind = "file" }
+  )
   push("")
 
   if file.binary then
@@ -74,7 +78,11 @@ function M.render(file)
     for _, l in ipairs(h.lines) do
       local sign = l.type == "add" and "+" or (l.type == "del" and "-" or " ")
       local group = l.type == "add" and "DiffAdd" or (l.type == "del" and "DiffDelete" or nil)
-      push(string.format(gutter_fmt, l.old or "", l.new or "") .. sign .. " " .. l.text, group, { kind = "line", hunk = hi, line = l })
+      push(
+        string.format(gutter_fmt, l.old or "", l.new or "") .. sign .. " " .. l.text,
+        group,
+        { kind = "line", hunk = hi, line = l }
+      )
     end
   end
   return r
@@ -87,7 +95,10 @@ end
 local function tokenize(s)
   local tokens, pos = {}, 1
   while pos <= #s do
-    local m = s:match("^%w+", pos) or s:match("^%s+", pos) or s:match("^[%z\1-\127\194-\244][\128-\191]*", pos) or s:sub(pos, pos)
+    local m = s:match("^%w+", pos)
+      or s:match("^%s+", pos)
+      or s:match("^[%z\1-\127\194-\244][\128-\191]*", pos)
+      or s:sub(pos, pos)
     tokens[#tokens + 1] = { text = m, s = pos - 1, e = pos - 1 + #m }
     pos = pos + #m
   end
@@ -276,7 +287,13 @@ function M.apply(buf, r)
   end
   for lnum, e in pairs(r.map) do
     if e.kind == "line" then
-      vim.api.nvim_buf_set_extmark(buf, M.ns, lnum - 1, 0, { end_col = r.gutter_end, hl_group = "LineNr", priority = P_GUTTER })
+      vim.api.nvim_buf_set_extmark(
+        buf,
+        M.ns,
+        lnum - 1,
+        0,
+        { end_col = r.gutter_end, hl_group = "LineNr", priority = P_GUTTER }
+      )
     end
   end
   local max = #r.lines

@@ -12,6 +12,9 @@ chat, it proposes edits, shown as small diffs; differ writes them only when you
 apply them (`ga`, `gA`), and tells the AI with the next question what you
 applied or rejected.
 
+Run `:checkhealth differ` to check what differ needs: Neovim, git, the AI
+provider (its CLI, or curl and whether API credentials are set) and lazygit.
+
 ==============================================================================
 COMMANDS                                                *differ-commands*
 
@@ -48,7 +51,11 @@ selection) works where it makes sense.
                                 conversation (questions, applied / rejected
                                 / undone proposals, comments). Edit it; `:w`
                                 commits, `q` cancels (`<leader>dm`,
-                                `keys.commit`).
+                                `keys.commit`). If what would be committed
+                                is no longer what the message was written
+                                for (a file written or staged meanwhile),
+                                nothing is committed: the window shows the
+                                files as they are now; `:w` again commits.
 :Differ lazygit [args]          lazygit in a floating window, in the
                                 repository; the review is read again when
                                 it exits (`<leader>dg` in differ's panes,

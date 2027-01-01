@@ -31,7 +31,15 @@ function M.create(file, hunk, first, last, text, id)
     local l = hunk.lines[i]
     snap[#snap + 1] = { type = l.type, text = l.text, old = l.old, new = l.new }
   end
-  return { id = id, path = file.path, key = explain.hunk_key(file.path, hunk), first = first, last = last, lines = snap, text = text }
+  return {
+    id = id,
+    path = file.path,
+    key = explain.hunk_key(file.path, hunk),
+    first = first,
+    last = last,
+    lines = snap,
+    text = text,
+  }
 end
 
 ---@param l { new: integer?, old: integer? }
@@ -140,7 +148,12 @@ function M.label(c)
       o1, o2 = math.min(o1 or l.old, l.old), math.max(o2 or l.old, l.old)
     end
   end
-  return string.format("%s (removed line%s %s)", c.path, o1 ~= o2 and "s" or "", o1 and (o1 .. (o2 ~= o1 and ("-" .. o2) or "")) or "?")
+  return string.format(
+    "%s (removed line%s %s)",
+    c.path,
+    o1 ~= o2 and "s" or "",
+    o1 and (o1 .. (o2 ~= o1 and ("-" .. o2) or "")) or "?"
+  )
 end
 
 ---@param c DifferComment
@@ -177,7 +190,14 @@ function M.apply(buf, r, file, comments, width)
     local header = hi and r.hunks[hi]
     if header then
       for i = c.first, c.last do
-        pcall(vim.api.nvim_buf_set_extmark, buf, M.ns, header + i - 1, 0, { line_hl_group = "DifferCommentLine", priority = 15 })
+        pcall(
+          vim.api.nvim_buf_set_extmark,
+          buf,
+          M.ns,
+          header + i - 1,
+          0,
+          { line_hl_group = "DifferCommentLine", priority = 15 }
+        )
       end
       pcall(vim.api.nvim_buf_set_extmark, buf, M.ns, header + c.last - 1, 0, { virt_lines = M.virt_lines(c, width) })
     end

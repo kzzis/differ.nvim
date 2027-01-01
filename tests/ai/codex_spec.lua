@@ -41,9 +41,12 @@ local function run(adapter, prompt)
       r.err = m
     end,
   })
-  assert(vim.wait(10000, function()
-    return r.done or r.err
-  end, 10), "adapter timed out")
+  assert(
+    vim.wait(10000, function()
+      return r.done or r.err
+    end, 10),
+    "adapter timed out"
+  )
   return r
 end
 
@@ -80,7 +83,13 @@ describe("codex adapter: argument builder", function()
   end)
 
   it("adds model and extra args before the subcommand", function()
-    local a = codex.build_args({ cmd = "codex", schema_file = "/s.json", thread_id = "t", model = "o3", extra_args = { "-c", "x=1" } })
+    local a = codex.build_args({
+      cmd = "codex",
+      schema_file = "/s.json",
+      thread_id = "t",
+      model = "o3",
+      extra_args = { "-c", "x=1" },
+    })
     assert.is_true(has(a, "--model", "o3"))
     assert.is_true(index(a, "x=1") < index(a, "resume"))
   end)
@@ -102,7 +111,10 @@ describe("codex adapter: helpers", function()
   it("turns commands into reads, searches and listings", function()
     assert.are.same({ name = "Read", path = "svc.py" }, codex.describe_command("bash -lc 'sed -n 1,40p svc.py'"))
     assert.are.same({ name = "Read", path = "a b.lua" }, codex.describe_command([[/bin/zsh -lc "cat 'a b.lua'"]]))
-    assert.are.same({ name = "Grep", pattern = "def load", path = "src" }, codex.describe_command([[bash -lc "rg -n 'def load' src"]]))
+    assert.are.same(
+      { name = "Grep", pattern = "def load", path = "src" },
+      codex.describe_command([[bash -lc "rg -n 'def load' src"]])
+    )
     assert.are.same({ name = "Glob", path = "lua" }, codex.describe_command("bash -lc 'rg --files lua'"))
     assert.are.same({ name = "Glob", path = "src" }, codex.describe_command("ls -la src"))
     assert.are.same({ name = "Grep", pattern = "TODO" }, codex.describe_command("git grep TODO"))
@@ -110,7 +122,9 @@ describe("codex adapter: helpers", function()
   end)
 
   it("reads the structured answer, null fields included, and falls back to plain text", function()
-    local r = codex.parse_message('{"message":"m","references":[{"file":"a","line":1,"end_line":null,"side":null,"description":null}],"edits":null}')
+    local r = codex.parse_message(
+      '{"message":"m","references":[{"file":"a","line":1,"end_line":null,"side":null,"description":null}],"edits":null}'
+    )
     assert.are.equal("m", r.message)
     assert.are.same({ { file = "a", line = 1 } }, r.references)
     assert.is_nil(r.edits)
@@ -118,7 +132,12 @@ describe("codex adapter: helpers", function()
   end)
 
   it("reads the steps of a tour", function()
-    local r = instructions.parse(vim.json.encode({ message = "m", references = {}, edits = {}, tour = { { file = "a.lua", line = 1, end_line = vim.NIL, text = "t" } } }))
+    local r = instructions.parse(vim.json.encode({
+      message = "m",
+      references = {},
+      edits = {},
+      tour = { { file = "a.lua", line = 1, end_line = vim.NIL, text = "t" } },
+    }))
     assert.are.same({ { file = "a.lua", line = 1, text = "t" } }, require("differ.review.tour").normalize(r.tour))
   end)
 
@@ -225,9 +244,14 @@ describe("codex adapter: with a fake CLI", function()
     local dir = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
     local script = dir .. "/pwd-codex.sh"
-    vim.fn.writefile({ "#!/usr/bin/env bash", "cat >/dev/null", 'printf \'{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"%s"}}\\n\' "$PWD"', 'echo \'{"type":"turn.completed"}\'' }, script)
+    vim.fn.writefile({
+      "#!/usr/bin/env bash",
+      "cat >/dev/null",
+      'printf \'{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"%s"}}\\n\' "$PWD"',
+      'echo \'{"type":"turn.completed"}\'',
+    }, script)
     vim.fn.setfperm(script, "rwxr-xr-x")
-    local r = { }
+    local r = {}
     codex.new({ cmd = script }):send({ prompt = "p", question = "q", cwd = dir }, {
       on_complete = function(resp)
         r.done = resp

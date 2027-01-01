@@ -13,7 +13,9 @@ function M.new(cfg, root)
     end
     return require("differ.ai.adapters.claude").new(opts)
   elseif provider == "api" then
-    return require("differ.ai.adapters.api").new(vim.tbl_extend("force", cfg.ai.api or {}, { exclude = cfg.ai.exclude, history = cfg.ai.history }))
+    return require("differ.ai.adapters.api").new(
+      vim.tbl_extend("force", cfg.ai.api or {}, { exclude = cfg.ai.exclude, history = cfg.ai.history })
+    )
   elseif provider == "codex" then
     return require("differ.ai.adapters.codex").new(cfg.ai.codex)
   elseif provider == "mock" then

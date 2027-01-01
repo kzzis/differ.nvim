@@ -51,7 +51,10 @@ function M.open(args)
   local opts = config.options.lazygit or {}
   local cmd = opts.cmd or "lazygit"
   if vim.fn.executable(cmd) ~= 1 then
-    return notify(cmd .. " is not installed (or not on $PATH): https://github.com/jesseduffield/lazygit", vim.log.levels.WARN)
+    return notify(
+      cmd .. " is not installed (or not on $PATH): https://github.com/jesseduffield/lazygit",
+      vim.log.levels.WARN
+    )
   end
   local root = repo_root()
   if not root then

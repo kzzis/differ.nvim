@@ -358,7 +358,13 @@ function M.render(conv, keys, opts)
             local n = push(l)
             for _, tok in ipairs(references.extract(l, { bare = true })) do
               mark(n, tok.s, tok.e, "DifferRef")
-              r.links[#r.links + 1] = { row = n, s = tok.s, e = tok.e, ref = { file = tok.file, line = tok.line or 1, end_line = tok.end_line }, sig = e.sig }
+              r.links[#r.links + 1] = {
+                row = n,
+                s = tok.s,
+                e = tok.e,
+                ref = { file = tok.file, line = tok.line or 1, end_line = tok.end_line },
+                sig = e.sig,
+              }
             end
           end
           i = i + 1
@@ -387,7 +393,10 @@ function M.render(conv, keys, opts)
               mark(row2, #prefix, #text, "DifferRef")
             end
             r.links[#r.links + 1] = {
-              row = row2, s = 0, e = #text, sig = e.sig,
+              row = row2,
+              s = 0,
+              e = #text,
+              sig = e.sig,
               ref = { file = step.file, line = step.line, end_line = step.end_line },
               tour = { entry = e, step = k },
             }
@@ -438,7 +447,8 @@ function M.render(conv, keys, opts)
               or "DifferMeta"
           )
           if ed.old ~= "" or ed.state == "applied" then
-            r.links[#r.links + 1] = { row = row2, s = 0, e = #text, ref = { file = ed.file, line = ed.line or 1 }, sig = nil }
+            r.links[#r.links + 1] =
+              { row = row2, s = 0, e = #text, ref = { file = ed.file, line = ed.line or 1 }, sig = nil }
           end
           if ed.description and ed.description ~= "" then
             local d = "  " .. ed.description:gsub("%s*\n%s*", " ")
@@ -663,6 +673,45 @@ end
 ---@param buf integer
 ---@param win integer?
 ---@param conv DifferConversation
+--- Groups of the bands that hold code exactly as it is in a file (proposed changes, snippets): the
+--- Markdown highlighting must not touch them, or it would hide the backticks and asterisks of the code.
+M.VERBATIM = { DifferEditAdd = true, DifferEditDel = true, DifferSnippet = true, DifferSnippetHit = true }
+
+--- Keep the verbatim rows out of the Markdown parse: the parser reads only the other rows.
+---@param buf integer
+---@param bands { [1]: integer, [2]: string }[]
+---@param count integer number of lines in the buffer
+function M.exclude_verbatim(buf, bands, count)
+  local ok, parser = pcall(vim.treesitter.get_parser, buf, "markdown", { error = false })
+  if not ok or not parser then
+    return
+  end
+  local skip = {}
+  for _, b in ipairs(bands) do
+    if M.VERBATIM[b[2]] then
+      skip[b[1]] = true
+    end
+  end
+  local ranges, start = {}, nil
+  for row = 0, count - 1 do
+    if skip[row] then
+      if start then
+        ranges[#ranges + 1] = { start, 0, row, 0 }
+        start = nil
+      end
+    elseif not start then
+      start = row
+    end
+  end
+  if start then
+    ranges[#ranges + 1] = { start, 0, count, 0 }
+  end
+  if #ranges == 0 then
+    ranges[1] = { 0, 0, 0, 0 }
+  end
+  pcall(parser.set_included_regions, parser, { ranges })
+end
+
 ---@param keys table<string, string|false>?
 ---@return table<integer, DifferReference> refmap
 function M.apply(buf, win, conv, keys)
@@ -685,6 +734,7 @@ function M.apply(buf, win, conv, keys)
   for _, b in ipairs(r.bands) do
     vim.api.nvim_buf_set_extmark(buf, M.ns, b[1], 0, { line_hl_group = b[2], priority = 10 })
   end
+  M.exclude_verbatim(buf, r.bands, #r.lines)
   for _, b in ipairs(r.bars) do
     vim.api.nvim_buf_set_extmark(buf, M.ns, b[1], 0, { sign_text = "▎", sign_hl_group = b[2], priority = 10 })
   end
