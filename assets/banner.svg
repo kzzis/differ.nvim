@@ -31,7 +31,7 @@
     <text x="2" y="264" class="sans" font-size="20" fill="#9aa0ab">Guided tours · diff review · answers that point back to the code</text>
     <g class="mono" font-size="17" transform="translate(2 312)">
       <rect width="148" height="36" rx="18" fill="#1f2a33" stroke="#2f4552"/>
-      <text x="74" y="24" text-anchor="middle" fill="#8cf8f7">:DifferTour</text>
+      <text x="74" y="24" text-anchor="middle" fill="#8cf8f7">:Differ tour</text>
       <rect x="160" width="124" height="36" rx="18" fill="#1f2a33" stroke="#2f4552"/>
       <text x="222" y="24" text-anchor="middle" fill="#b3f6c0">read-only</text>
       <rect x="296" width="172" height="36" rx="18" fill="#1f2a33" stroke="#2f4552"/>

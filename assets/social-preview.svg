@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="640" viewBox="0 0 1280 640">
+  <!-- GitHub's social preview (Settings → Social preview): the banner, and what differ does, below it.
+       Rendered to social-preview.png (1280×640). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b0e14"/>
+      <stop offset="1" stop-color="#161b24"/>
+    </linearGradient>
+  </defs>
+  <style>
+    .mono { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace; }
+    .sans { font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+  </style>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <image href="banner.svg" xlink:href="banner.svg" x="0" y="60" width="1280" height="420"/>
+  <g class="sans" font-size="21" transform="translate(74 510)">
+    <rect width="236" height="48" rx="24" fill="#1f2a33" stroke="#2f4552"/>
+    <text x="118" y="31" text-anchor="middle" fill="#8cf8f7">guided tours</text>
+    <rect x="256" width="330" height="48" rx="24" fill="#1f2a33" stroke="#2f4552"/>
+    <text x="421" y="31" text-anchor="middle" fill="#b3f6c0">changes shown in the code</text>
+    <rect x="606" width="300" height="48" rx="24" fill="#1f2a33" stroke="#2f4552"/>
+    <text x="756" y="31" text-anchor="middle" fill="#fce094">AI commit messages</text>
+    <rect x="926" width="206" height="48" rx="24" fill="#1f2a33" stroke="#2f4552"/>
+    <text x="1029" y="31" text-anchor="middle" fill="#a6dbff">diff review</text>
+  </g>
+</svg>
