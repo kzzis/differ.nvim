@@ -358,7 +358,13 @@ function M.render(conv, keys, opts)
             local n = push(l)
             for _, tok in ipairs(references.extract(l, { bare = true })) do
               mark(n, tok.s, tok.e, "DifferRef")
-              r.links[#r.links + 1] = { row = n, s = tok.s, e = tok.e, ref = { file = tok.file, line = tok.line or 1, end_line = tok.end_line }, sig = e.sig }
+              r.links[#r.links + 1] = {
+                row = n,
+                s = tok.s,
+                e = tok.e,
+                ref = { file = tok.file, line = tok.line or 1, end_line = tok.end_line },
+                sig = e.sig,
+              }
             end
           end
           i = i + 1
@@ -387,7 +393,10 @@ function M.render(conv, keys, opts)
               mark(row2, #prefix, #text, "DifferRef")
             end
             r.links[#r.links + 1] = {
-              row = row2, s = 0, e = #text, sig = e.sig,
+              row = row2,
+              s = 0,
+              e = #text,
+              sig = e.sig,
               ref = { file = step.file, line = step.line, end_line = step.end_line },
               tour = { entry = e, step = k },
             }
@@ -438,7 +447,8 @@ function M.render(conv, keys, opts)
               or "DifferMeta"
           )
           if ed.old ~= "" or ed.state == "applied" then
-            r.links[#r.links + 1] = { row = row2, s = 0, e = #text, ref = { file = ed.file, line = ed.line or 1 }, sig = nil }
+            r.links[#r.links + 1] =
+              { row = row2, s = 0, e = #text, ref = { file = ed.file, line = ed.line or 1 }, sig = nil }
           end
           if ed.description and ed.description ~= "" then
             local d = "  " .. ed.description:gsub("%s*\n%s*", " ")

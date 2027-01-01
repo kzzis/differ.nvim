@@ -34,7 +34,12 @@ local function history_args(h)
   end
   local argv = history.server_command(h)
   local server = { type = "stdio", command = argv[1], args = vim.list_slice(argv, 2) }
-  return { "--mcp-config", vim.json.encode({ mcpServers = { differ = server } }), "--allowedTools", table.concat(HISTORY_TOOLS, ",") }
+  return {
+    "--mcp-config",
+    vim.json.encode({ mcpServers = { differ = server } }),
+    "--allowedTools",
+    table.concat(HISTORY_TOOLS, ","),
+  }
 end
 
 ---@class DifferClaudeArgs
@@ -222,7 +227,8 @@ function Adapter:terminal_command(opts)
       prompt = opts.prompt,
       session_id = opts.session_id,
       resume = opts.resume,
-    }), opts.resume == true
+    }),
+      opts.resume == true
   end
   local linked = self.started and self.session_id ~= nil
   return M.build_interactive_args({
@@ -231,7 +237,8 @@ function Adapter:terminal_command(opts)
     model = self.model,
     extra_args = self.extra_args,
     history = self.history,
-  }), linked
+  }),
+    linked
 end
 
 ---@param request DifferRequest
@@ -251,7 +258,11 @@ function Adapter:send(request, cb)
     vim.schedule(function()
       fail(("`%s` was not found. Install Claude Code and log in (`claude`), or set ai.claude.cmd."):format(self.cmd))
     end)
-    return { cancel = function() finished = true end }
+    return {
+      cancel = function()
+        finished = true
+      end,
+    }
   end
 
   self.session_id = self.session_id or uuid()
@@ -272,7 +283,9 @@ function Adapter:send(request, cb)
 
   local function on_result(ev)
     if ev.is_error or ev.subtype ~= "success" then
-      return fail(type(ev.result) == "string" and ev.result ~= "" and ev.result or ("claude failed: " .. tostring(ev.subtype)))
+      return fail(
+        type(ev.result) == "string" and ev.result ~= "" and ev.result or ("claude failed: " .. tostring(ev.subtype))
+      )
     end
     local so = ev.structured_output
     local resp
@@ -281,7 +294,12 @@ function Adapter:send(request, cb)
     else
       local ok, decoded = pcall(vim.json.decode, ev.result or "", { luanil = { object = true, array = true } })
       if ok and type(decoded) == "table" and type(decoded.message) == "string" then
-        resp = { message = decoded.message, references = decoded.references or {}, edits = decoded.edits, tour = decoded.tour }
+        resp = {
+          message = decoded.message,
+          references = decoded.references or {},
+          edits = decoded.edits,
+          tour = decoded.tour,
+        }
       else
         resp = { message = tostring(ev.result or ""), references = {} }
       end
@@ -303,7 +321,11 @@ function Adapter:send(request, cb)
           proc:kill(15)
         end
         self:reset()
-        return fail("Refusing to continue: Claude Code reported unexpected tools (" .. bad .. "). Read-only mode cannot be guaranteed.")
+        return fail(
+          "Refusing to continue: Claude Code reported unexpected tools ("
+            .. bad
+            .. "). Read-only mode cannot be guaranteed."
+        )
       end
       self.started = true
       self.session_id = ev.session_id or self.session_id
@@ -384,7 +406,11 @@ function Adapter:send(request, cb)
     vim.schedule(function()
       fail("could not start claude: " .. tostring(err))
     end)
-    return { cancel = function() finished = true end }
+    return {
+      cancel = function()
+        finished = true
+      end,
+    }
   end
 
   return {

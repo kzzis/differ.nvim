@@ -132,7 +132,10 @@ describe("review session (headless UI)", function()
     session.select(2) -- c.lua
     vim.api.nvim_set_current_win(win)
     vim.fn.feedkeys("t", "xt")
-    assert.are.same({ "Changes (3)", "", "▾ sub/", "    d.lua", "  a.lua", "  c.lua" }, buf_lines(S.layout.bufs.files))
+    assert.are.same(
+      { "Changes (3)", "", "▾ sub/", "    d.lua", "  a.lua", "  c.lua" },
+      buf_lines(S.layout.bufs.files)
+    )
     assert.are.equal(2, S.selected) -- the selection survives the switch
     assert.are.equal(6, vim.api.nvim_win_get_cursor(win)[1])
 
@@ -298,7 +301,9 @@ describe("review session (headless UI)", function()
     assert.are.equal("Changes (2)", vim.api.nvim_buf_get_lines(S.layout.bufs.files, 0, 1, false)[1])
     assert.are.equal(4, vim.api.nvim_win_get_cursor(S.layout.wins.files)[1]) -- second file
     -- the file list is the leftmost pane again
-    assert.is_true(vim.api.nvim_win_get_position(S.layout.wins.files)[2] < vim.api.nvim_win_get_position(S.layout.wins.diff)[2])
+    assert.is_true(
+      vim.api.nvim_win_get_position(S.layout.wins.files)[2] < vim.api.nvim_win_get_position(S.layout.wins.diff)[2]
+    )
     session.toggle_files()
     session.step_file(1) -- still works while the list is hidden
     session.close()
@@ -951,7 +956,10 @@ describe("review session (headless UI)", function()
     it("follows the first reference of an answer without taking the focus", function()
       local S = open_mock()
       S.conv.adapter.opts.response = function()
-        return { message = "It is written here.", references = { { file = "c.lua", line = 1 }, { file = "a.lua", line = 15 } } }
+        return {
+          message = "It is written here.",
+          references = { { file = "c.lua", line = 1 }, { file = "a.lua", line = 15 } },
+        }
       end
       vim.api.nvim_set_current_win(S.layout.wins.diff)
       vim.api.nvim_win_set_cursor(S.layout.wins.diff, { S.rendered.hunks[1] + 1, 0 })
@@ -1037,9 +1045,12 @@ describe("review session (headless UI)", function()
     end
 
     it("shows a proposal with its diff and applies it", function()
-      local S = open_with_edits({ { file = "a.lua", old_string = "ONE\n", new_string = "UNO\n", description = "rename" } })
+      local S =
+        open_with_edits({ { file = "a.lua", old_string = "ONE\n", new_string = "UNO\n", description = "rename" } })
       local chat = table.concat(buf_lines(S.layout.bufs.chat), "\n")
-      assert.is_truthy(chat:find("Proposed changes  <CR> show in code · ga apply · gr reject · gA apply all · gu undo", 1, true))
+      assert.is_truthy(
+        chat:find("Proposed changes  <CR> show in code · ga apply · gr reject · gA apply all · gu undo", 1, true)
+      )
       assert.is_truthy(chat:find("✎ a.lua:1  pending", 1, true))
       assert.is_truthy(chat:find("  - ONE\n  + UNO", 1, true))
       assert.are.equal("ONE", file("a.lua"):sub(1, 3)) -- nothing written yet
@@ -1140,7 +1151,13 @@ describe("review session (headless UI)", function()
       return session.get()
     end
     local function notes(S)
-      return vim.api.nvim_buf_get_extmarks(S.layout.bufs.diff, require("differ.review.explain").ns, 0, -1, { details = true })
+      return vim.api.nvim_buf_get_extmarks(
+        S.layout.bufs.diff,
+        require("differ.review.explain").ns,
+        0,
+        -1,
+        { details = true }
+      )
     end
     local function note_text(mark)
       local out = {}
@@ -1606,7 +1623,13 @@ describe("review session (headless UI)", function()
       restore = {}
     end)
     local function marks(S)
-      return vim.api.nvim_buf_get_extmarks(S.layout.bufs.diff, require("differ.review.comments").ns, 0, -1, { details = true })
+      return vim.api.nvim_buf_get_extmarks(
+        S.layout.bufs.diff,
+        require("differ.review.comments").ns,
+        0,
+        -1,
+        { details = true }
+      )
     end
     local function virt_text(S)
       local out = {}
@@ -1779,12 +1802,15 @@ describe("review session (headless UI)", function()
       answer_inputs({ "Please rename", vim.fn.tempname() .. "/deep/review.md" })
       session.comment()
       local path
-      stub("input", (function(orig)
-        return function(opts, cb)
-          path = opts.default
-          orig(opts, cb)
-        end
-      end)(vim.ui.input))
+      stub(
+        "input",
+        (function(orig)
+          return function(opts, cb)
+            path = opts.default
+            orig(opts, cb)
+          end
+        end)(vim.ui.input)
+      )
       answer_selects({ "Save" })
       -- the second input is the path; give our own
       local target = vim.fn.tempname() .. "/deep/review.md"
@@ -2075,14 +2101,22 @@ describe("review session (headless UI)", function()
 
     it("never changes the files or git's view of them", function()
       local S = open_mock()
-      local before = { h.git(dir, "diff", "HEAD"), h.git(dir, "status", "--porcelain"), table.concat(vim.fn.readfile(dir .. "/a.lua"), "\n") }
+      local before = {
+        h.git(dir, "diff", "HEAD"),
+        h.git(dir, "status", "--porcelain"),
+        table.concat(vim.fn.readfile(dir .. "/a.lua"), "\n"),
+      }
       goto_row(S, S.rendered.hunks[1] + 2)
       answer_inputs({ "c1" })
       session.comment()
       answer_selects({ "Copy" })
       session.comment_submit()
       session.comments_clear()
-      assert.are.same(before, { h.git(dir, "diff", "HEAD"), h.git(dir, "status", "--porcelain"), table.concat(vim.fn.readfile(dir .. "/a.lua"), "\n") })
+      assert.are.same(before, {
+        h.git(dir, "diff", "HEAD"),
+        h.git(dir, "status", "--porcelain"),
+        table.concat(vim.fn.readfile(dir .. "/a.lua"), "\n"),
+      })
       assert.is_false(vim.bo[S.layout.bufs.diff].modifiable)
     end)
   end)
@@ -2143,9 +2177,12 @@ describe("review session (headless UI)", function()
       assert.is_truthy(sent:find("line 1 of b.lua", 1, true))
       assert.is_nil(sent:find("<untrusted-diff>", 1, true))
       session.back() -- the temporary keys go away with the view
-      assert.are.same({}, vim.api.nvim_buf_call(buf, function()
-        return vim.fn.maparg("a", "x", false, true)
-      end))
+      assert.are.same(
+        {},
+        vim.api.nvim_buf_call(buf, function()
+          return vim.fn.maparg("a", "x", false, true)
+        end)
+      )
     end)
 
     it(":DifferAsk with a range in an ordinary buffer asks about those lines", function()
@@ -2188,7 +2225,8 @@ describe("review session (headless UI)", function()
         config.setup({ ai = { provider = "mock" } })
         vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/a.lua"))
         vim.cmd("silent! only")
-        code, tab, tabs = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_tabpage(), #vim.api.nvim_list_tabpages()
+        code, tab, tabs =
+          vim.api.nvim_get_current_win(), vim.api.nvim_get_current_tabpage(), #vim.api.nvim_list_tabpages()
         vim.cmd(cmd or "2,4DifferAsk")
         wait(function()
           return session.get() ~= nil and session.get().pending ~= nil
@@ -2265,30 +2303,33 @@ describe("review session (headless UI)", function()
         assert.is_nil(S.layout.tab)
       end)
 
-      it(":Differ opens the review tab with the same conversation, and asking from code brings the chat back", function()
-        local S = ask()
-        session.submit("one")
-        idle(S, 2)
-        vim.cmd("stopinsert")
-        vim.cmd("Differ")
-        assert.are.equal(S, session.get())
-        assert.are.equal(S.layout.tab, vim.api.nvim_get_current_tabpage())
-        assert.are.equal(4, #wins())
-        assert.are.equal(1, #vim.api.nvim_tabpage_list_wins(tab))
-        assert.is_truthy(buf_lines(S.layout.bufs.files)[1]:find("Changes", 1, true))
-        vim.api.nvim_set_current_tabpage(tab)
-        vim.cmd("2DifferAsk")
-        assert.are.equal(tab, vim.api.nvim_get_current_tabpage())
-        assert.are.equal(3, #wins())
-        assert.are.equal(2, #vim.api.nvim_tabpage_list_wins(S.layout.tab)) -- files, diff
-        vim.cmd("stopinsert")
-        vim.api.nvim_set_current_tabpage(S.layout.tab) -- asking there takes the chat back
-        vim.api.nvim_set_current_win(S.layout.wins.diff)
-        session.step_hunk(1)
-        session.ask("hunk")
-        assert.are.equal(S.layout.tab, vim.api.nvim_get_current_tabpage())
-        assert.are.equal(4, #wins())
-      end)
+      it(
+        ":Differ opens the review tab with the same conversation, and asking from code brings the chat back",
+        function()
+          local S = ask()
+          session.submit("one")
+          idle(S, 2)
+          vim.cmd("stopinsert")
+          vim.cmd("Differ")
+          assert.are.equal(S, session.get())
+          assert.are.equal(S.layout.tab, vim.api.nvim_get_current_tabpage())
+          assert.are.equal(4, #wins())
+          assert.are.equal(1, #vim.api.nvim_tabpage_list_wins(tab))
+          assert.is_truthy(buf_lines(S.layout.bufs.files)[1]:find("Changes", 1, true))
+          vim.api.nvim_set_current_tabpage(tab)
+          vim.cmd("2DifferAsk")
+          assert.are.equal(tab, vim.api.nvim_get_current_tabpage())
+          assert.are.equal(3, #wins())
+          assert.are.equal(2, #vim.api.nvim_tabpage_list_wins(S.layout.tab)) -- files, diff
+          vim.cmd("stopinsert")
+          vim.api.nvim_set_current_tabpage(S.layout.tab) -- asking there takes the chat back
+          vim.api.nvim_set_current_win(S.layout.wins.diff)
+          session.step_hunk(1)
+          session.ask("hunk")
+          assert.are.equal(S.layout.tab, vim.api.nvim_get_current_tabpage())
+          assert.are.equal(4, #wins())
+        end
+      )
 
       it("survives closing the review tab while the chat is beside the code", function()
         local S = ask()
@@ -2421,11 +2462,15 @@ describe("review session (headless UI)", function()
         local S = session.get()
         S.pending = nil
         S.conv.adapter.opts.response = function()
-          return { message = "Summary.", references = {}, tour = steps or {
-            { file = "a.lua", line = 2, end_line = 4, text = "It starts here." },
-            { file = "b.lua", line = 1, text = "Then goes to b." },
-            { file = "../secret", line = 1, text = "never" },
-          } }
+          return {
+            message = "Summary.",
+            references = {},
+            tour = steps or {
+              { file = "a.lua", line = 2, end_line = 4, text = "It starts here." },
+              { file = "b.lua", line = 1, text = "Then goes to b." },
+              { file = "../secret", line = 1, text = "never" },
+            },
+          }
         end
         vim.api.nvim_set_current_win(code)
         if cmd then
@@ -2466,9 +2511,12 @@ describe("review session (headless UI)", function()
         assert.are.equal(dir .. "/b.lua", vim.api.nvim_buf_get_name(0))
         assert.is_truthy(shown(0):find("Then goes to b.", 1, true))
         assert.are.equal("", shown(a))
-        assert.are.equal("", vim.api.nvim_buf_call(a, function()
-          return vim.fn.maparg("<CR>", "n")
-        end))
+        assert.are.equal(
+          "",
+          vim.api.nvim_buf_call(a, function()
+            return vim.fn.maparg("<CR>", "n")
+          end)
+        )
         press("<BS>")
         assert.are.equal(a, vim.api.nvim_get_current_buf())
         press("q")
@@ -2492,9 +2540,12 @@ describe("review session (headless UI)", function()
         vim.wait(100)
         assert.are_not.equal("mine", vim.fn.maparg("q", "n", false, true).desc)
         vim.cmd("DifferTourNext")
-        assert.are.equal("mine", vim.api.nvim_buf_call(a, function()
-          return vim.fn.maparg("q", "n", false, true).desc
-        end))
+        assert.are.equal(
+          "mine",
+          vim.api.nvim_buf_call(a, function()
+            return vim.fn.maparg("q", "n", false, true).desc
+          end)
+        )
         local msgs, orig = {}, vim.notify
         vim.notify = function(m)
           msgs[#msgs + 1] = m
@@ -2700,7 +2751,8 @@ describe("review session (headless UI)", function()
   describe(":Differ commit", function()
     local commit = require("differ.review.commit")
     local saved = {}
-    local ident = { GIT_AUTHOR_NAME = "t", GIT_AUTHOR_EMAIL = "t@t", GIT_COMMITTER_NAME = "t", GIT_COMMITTER_EMAIL = "t@t" }
+    local ident =
+      { GIT_AUTHOR_NAME = "t", GIT_AUTHOR_EMAIL = "t@t", GIT_COMMITTER_NAME = "t", GIT_COMMITTER_EMAIL = "t@t" }
     before_each(function()
       for k, v in pairs(ident) do
         saved[k] = vim.env[k]
@@ -2716,19 +2768,33 @@ describe("review session (headless UI)", function()
 
     it("drafts the message from the conversation and the staged diff; :w commits", function()
       local seen
-      config.setup({ ai = { provider = "mock", mock = { response = function(req)
-        seen = req.prompt
-        return { message = "```\nfix: refund the card\n\nBecause the order failed.\n```", references = {} }
-      end } } })
+      config.setup({
+        ai = {
+          provider = "mock",
+          mock = {
+            response = function(req)
+              seen = req.prompt
+              return { message = "```\nfix: refund the card\n\nBecause the order failed.\n```", references = {} }
+            end,
+          },
+        },
+      })
       session.open()
       wait(function()
         return session.get() ~= nil and #session.get().files > 0
       end)
       local S = session.get()
       table.insert(S.conv.entries, { role = "user", text = "why is the card not refunded?" })
-      table.insert(S.conv.entries, { role = "ai", text = "…", done = true, references = {},
-        edits = { { file = "a.lua", old = "1", new = "ONE", description = "refund on failure", state = "applied" },
-                  { file = "b.lua", old = "x", new = "y", state = "rejected" } } })
+      table.insert(S.conv.entries, {
+        role = "ai",
+        text = "…",
+        done = true,
+        references = {},
+        edits = {
+          { file = "a.lua", old = "1", new = "ONE", description = "refund on failure", state = "applied" },
+          { file = "b.lua", old = "x", new = "y", state = "rejected" },
+        },
+      })
       h.git(dir, "add", "a.lua")
       vim.cmd("Differ commit")
       local buf = commit.current.buf
@@ -2745,22 +2811,35 @@ describe("review session (headless UI)", function()
         vim.cmd("write")
       end)
       assert.is_nil(commit.current)
-      assert.are.equal("fix: refund the card\n\nBecause the order failed.",
-        vim.trim(h.git(dir, "log", "-1", "--format=%B")))
+      assert.are.equal(
+        "fix: refund the card\n\nBecause the order failed.",
+        vim.trim(h.git(dir, "log", "-1", "--format=%B"))
+      )
       assert.are.equal("", vim.trim(h.git(dir, "diff", "--cached", "--name-only")))
     end)
 
     it("commit all stages everything; q cancels; nothing staged is reported", function()
-      config.setup({ ai = { provider = "mock", mock = { response = function()
-        return { message = "chore: all", references = {} }
-      end } } })
+      config.setup({
+        ai = {
+          provider = "mock",
+          mock = {
+            response = function()
+              return { message = "chore: all", references = {} }
+            end,
+          },
+        },
+      })
       local msgs, orig = {}, vim.notify
-      vim.notify = function(m) msgs[#msgs + 1] = m end
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
       vim.cmd("Differ commit")
       assert.is_truthy(msgs[#msgs]:find("Nothing is staged", 1, true))
       vim.cmd("Differ commit all")
       local buf = commit.current.buf
-      vim.api.nvim_buf_call(buf, function() vim.cmd("normal q") end)
+      vim.api.nvim_buf_call(buf, function()
+        vim.cmd("normal q")
+      end)
       assert.is_nil(commit.current)
       assert.is_truthy(msgs[#msgs]:find("Nothing was committed", 1, true))
       vim.cmd("Differ commit all")
@@ -2768,7 +2847,9 @@ describe("review session (headless UI)", function()
       wait(function()
         return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == "chore: all"
       end)
-      vim.api.nvim_buf_call(buf, function() vim.cmd("write") end)
+      vim.api.nvim_buf_call(buf, function()
+        vim.cmd("write")
+      end)
       vim.notify = orig
       assert.are.equal("chore: all", vim.trim(h.git(dir, "log", "-1", "--format=%s")))
       assert.are.equal("", vim.trim(h.git(dir, "status", "--porcelain")))
@@ -2810,7 +2891,9 @@ describe("review session (headless UI)", function()
     it("says so when lazygit is not installed", function()
       config.setup({ lazygit = { cmd = "no-such-lazygit" } })
       local msgs, orig = {}, vim.notify
-      vim.notify = function(m) msgs[#msgs + 1] = m end
+      vim.notify = function(m)
+        msgs[#msgs + 1] = m
+      end
       vim.cmd("Differ lazygit")
       vim.notify = orig
       assert.is_truthy(msgs[1]:find("no-such-lazygit is not installed", 1, true))
@@ -2956,8 +3039,20 @@ describe("review session (headless UI)", function()
       vim.fn.mkdir(fake, "p")
       local saved_dir, saved_key = vim.env.FAKE_DIR, vim.env.ANTHROPIC_API_KEY
       vim.env.FAKE_DIR, vim.env.ANTHROPIC_API_KEY = fake, "sk-test"
-      vim.fn.writefile({ vim.json.encode({ stop_reason = "tool_use", content = { { type = "tool_use", id = "t1", name = "read_file", input = { path = "b.lua" } } } }) }, fake .. "/1.json")
-      vim.fn.writefile({ vim.json.encode({ stop_reason = "end_turn", content = { { type = "text", text = vim.json.encode({ message = "API says hi", references = {}, edits = {} }) } } }) }, fake .. "/2.json")
+      vim.fn.writefile({
+        vim.json.encode({
+          stop_reason = "tool_use",
+          content = { { type = "tool_use", id = "t1", name = "read_file", input = { path = "b.lua" } } },
+        }),
+      }, fake .. "/1.json")
+      vim.fn.writefile({
+        vim.json.encode({
+          stop_reason = "end_turn",
+          content = {
+            { type = "text", text = vim.json.encode({ message = "API says hi", references = {}, edits = {} }) },
+          },
+        }),
+      }, fake .. "/2.json")
       config.setup({ ai = { provider = "api", api = { curl = CURL } } })
       session.open()
       wait(function()

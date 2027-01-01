@@ -213,7 +213,11 @@ function M.open(all)
     local key = cfg.keys.lazygit
     return notify(
       all and "There are no changes to commit"
-        or ("Nothing is staged: stage changes first (lazygit: " .. (key or ":Differ lazygit") .. "), or :Differ commit all to commit every change"),
+        or (
+          "Nothing is staged: stage changes first (lazygit: "
+          .. (key or ":Differ lazygit")
+          .. "), or :Differ commit all to commit every change"
+        ),
       vim.log.levels.WARN
     )
   end
@@ -222,7 +226,8 @@ function M.open(all)
     table.insert(prompt.is_excluded(n, cfg.ai.exclude) and skipped or shown, n)
   end
   local diff_args = all and { "diff", "HEAD", "--" } or { "diff", "--cached", "--" }
-  local diff = #shown > 0 and (git.run(vim.list_extend(vim.deepcopy(diff_args), shown), { cwd = root }).stdout or "") or ""
+  local diff = #shown > 0 and (git.run(vim.list_extend(vim.deepcopy(diff_args), shown), { cwd = root }).stdout or "")
+    or ""
   if all then -- untracked files: their content, as a diff against nothing
     for _, n in ipairs(shown) do
       if git.run({ "ls-files", "--error-unmatch", "--", n }, { cwd = root }).code ~= 0 then
@@ -266,7 +271,13 @@ function M.open(all)
   vim.wo[win].wrap = true
   M.current = { buf = buf, win = win }
   local footer = { "", "# :w commits with this message · q cancels · lines starting with # are left out" }
-  footer[#footer + 1] = "# " .. (all and "All changes" or "Staged") .. " (" .. #names .. " file" .. (#names == 1 and "" or "s") .. "):"
+  footer[#footer + 1] = "# "
+    .. (all and "All changes" or "Staged")
+    .. " ("
+    .. #names
+    .. " file"
+    .. (#names == 1 and "" or "s")
+    .. "):"
   for _, n in ipairs(names) do
     footer[#footer + 1] = "#   " .. n
   end
@@ -307,7 +318,13 @@ function M.open(all)
         return
       end
       M.current.handle = nil
-      set_lines(buf, vim.list_extend({ "", "# The AI could not write a message: " .. tostring(err):gsub("\n", " "), "# Write one yourself." }, footer))
+      set_lines(
+        buf,
+        vim.list_extend(
+          { "", "# The AI could not write a message: " .. tostring(err):gsub("\n", " "), "# Write one yourself." },
+          footer
+        )
+      )
     end,
   })
 end

@@ -59,49 +59,52 @@ function C:ask(args)
   end
 
   self.on_change()
-  self.handle = self.adapter:send({ prompt = args.prompt, question = args.question, meta = args.meta, cwd = self.root }, {
-    on_status = function(text)
-      if not ai.done then
-        self.status = text
-        self.on_change()
-      end
-    end,
-    on_tool = function(tool)
-      if not ai.done then
-        ai.tools = ai.tools or {}
-        ai.tools[#ai.tools + 1] = tool
-        self.on_change()
-      end
-    end,
-    on_chunk = function(text)
-      if not ai.done then
-        ai.text = ai.text .. text
-        self.on_change()
-      end
-    end,
-    on_complete = function(resp)
-      if not ai.done then
-        ai.text, ai.references, ai.cost = resp.message, resp.references or {}, resp.cost_usd
-        local proposed = edits.normalize(resp.edits)
-        ai.edits = #proposed > 0 and proposed or nil
-        local steps = ai.wants_tour and tour.normalize(resp.tour) or {}
-        if ai.wants_tour == "auto" and (#steps < 2 or ai.edits) then
-          steps = {} -- a single place is a reference, and proposed edits come first
+  self.handle = self.adapter:send(
+    { prompt = args.prompt, question = args.question, meta = args.meta, cwd = self.root },
+    {
+      on_status = function(text)
+        if not ai.done then
+          self.status = text
+          self.on_change()
         end
-        ai.tour = #steps > 0 and steps or nil
-        if self.on_done then
-          pcall(self.on_done, ai)
+      end,
+      on_tool = function(tool)
+        if not ai.done then
+          ai.tools = ai.tools or {}
+          ai.tools[#ai.tools + 1] = tool
+          self.on_change()
         end
-        finish()
-      end
-    end,
-    on_error = function(msg)
-      if not ai.done then
-        ai.error = msg
-        finish()
-      end
-    end,
-  })
+      end,
+      on_chunk = function(text)
+        if not ai.done then
+          ai.text = ai.text .. text
+          self.on_change()
+        end
+      end,
+      on_complete = function(resp)
+        if not ai.done then
+          ai.text, ai.references, ai.cost = resp.message, resp.references or {}, resp.cost_usd
+          local proposed = edits.normalize(resp.edits)
+          ai.edits = #proposed > 0 and proposed or nil
+          local steps = ai.wants_tour and tour.normalize(resp.tour) or {}
+          if ai.wants_tour == "auto" and (#steps < 2 or ai.edits) then
+            steps = {} -- a single place is a reference, and proposed edits come first
+          end
+          ai.tour = #steps > 0 and steps or nil
+          if self.on_done then
+            pcall(self.on_done, ai)
+          end
+          finish()
+        end
+      end,
+      on_error = function(msg)
+        if not ai.done then
+          ai.error = msg
+          finish()
+        end
+      end,
+    }
+  )
   return true
 end
 

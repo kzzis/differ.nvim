@@ -161,8 +161,17 @@ function M.git_log(ctx, a)
   local text = str("text", a.text)
   local limit = math.min(int("limit", a.limit, 1) or 20, 100)
   local args = {
-    "-c", "log.showSignature=false", "log", "--no-color", "--no-ext-diff", "--no-textconv", "--date=short",
-    "--format=%x1e%h%x1f%ad%x1f%an%x1f%s%x1f%b%x1f", "-n", tostring(limit), "--skip=" .. (int("skip", a.skip, 0) or 0),
+    "-c",
+    "log.showSignature=false",
+    "log",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--date=short",
+    "--format=%x1e%h%x1f%ad%x1f%an%x1f%s%x1f%b%x1f",
+    "-n",
+    tostring(limit),
+    "--skip=" .. (int("skip", a.skip, 0) or 0),
   }
   for _, name in ipairs({ "author", "since", "until" }) do
     local v = str(name, a[name])
@@ -237,13 +246,22 @@ function M.git_show(ctx, a)
   -- Merges are compared with their first parent. Without rename detection an excluded file cannot
   -- show up under a new name's diff, and every file is checked by its own path.
   local base = {
-    "-c", "log.showSignature=false", "show", "-m", "--first-parent", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv",
+    "-c",
+    "log.showSignature=false",
+    "show",
+    "-m",
+    "--first-parent",
+    "--no-renames",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
   }
   local function show(...)
     return run(ctx, vim.list_extend(vim.deepcopy(base), { ... }))
   end
   local head = show("-s", "--date=iso", "--format=commit %H%nparents %P%nauthor %an%ndate %ad%n%n%B", sha)
-  local names = path and show("--format=", "--name-only", "-z", sha, "--", path) or show("--format=", "--name-only", "-z", sha)
+  local names = path and show("--format=", "--name-only", "-z", sha, "--", path)
+    or show("--format=", "--name-only", "-z", sha)
   local files, hidden = {}, 0
   for name in names:gmatch("[^%z]+") do
     if prompt.is_excluded(name, ctx.exclude) then
@@ -447,7 +465,12 @@ end
 ---@param args table?
 ---@param cb fun(text: string, ok: boolean) called once, on the main loop
 function M.call_async(ctx, name, args, cb)
-  local input = vim.json.encode({ jsonrpc = "2.0", id = 1, method = "tools/call", params = { name = name, arguments = args or vim.empty_dict() } }) .. "\n"
+  local input = vim.json.encode({
+    jsonrpc = "2.0",
+    id = 1,
+    method = "tools/call",
+    params = { name = name, arguments = args or vim.empty_dict() },
+  }) .. "\n"
   local done = vim.schedule_wrap(function(res)
     local ok, msg = pcall(vim.json.decode, res.stdout or "", { luanil = { object = true, array = true } })
     local result = ok and type(msg) == "table" and msg.result
@@ -457,7 +480,8 @@ function M.call_async(ctx, name, args, cb)
     local err = vim.trim(res.stderr or "")
     cb("Reading the git history failed" .. (err ~= "" and (": " .. err) or ""), false)
   end)
-  local ok, err = pcall(vim.system, M.server_command(ctx), { text = true, stdin = input, timeout = 2 * TIMEOUT_MS }, done)
+  local ok, err =
+    pcall(vim.system, M.server_command(ctx), { text = true, stdin = input, timeout = 2 * TIMEOUT_MS }, done)
   if not ok then
     done({ code = 1, stderr = tostring(err) })
   end

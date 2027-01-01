@@ -66,7 +66,11 @@ function M.build(input)
       if room > 200 then
         parts[#parts + 1] = block:sub(1, room)
       end
-      parts[#parts + 1] = string.format("[truncated: the %s exceeds %d characters; the rest was omitted]\n", input.kind == "code" and "code" or "diff", budget)
+      parts[#parts + 1] = string.format(
+        "[truncated: the %s exceeds %d characters; the rest was omitted]\n",
+        input.kind == "code" and "code" or "diff",
+        budget
+      )
       truncated = true
       break
     end

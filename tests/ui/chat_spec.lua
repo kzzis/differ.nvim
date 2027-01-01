@@ -161,7 +161,10 @@ describe("ui.chat extras", function()
   end)
 
   it("lists turn navigation in the empty state", function()
-    local text = table.concat(chat.render({ entries = {} }, { ask = "a", cancel = "<C-c>", next_turn = "]]", prev_turn = "[[" }).lines, "\n")
+    local text = table.concat(
+      chat.render({ entries = {} }, { ask = "a", cancel = "<C-c>", next_turn = "]]", prev_turn = "[[" }).lines,
+      "\n"
+    )
     assert.is_truthy(text:find("]] [[", 1, true))
     assert.is_truthy(text:find("za", 1, true))
   end)
@@ -178,7 +181,9 @@ describe("ui.chat: code under references and clickable locations", function()
         sig = "S1",
         text = "Look at a.lua:2 and `lib/b.lua:10-12`.\n```lua\nx = other.lua:3\n```",
         references = { ref },
-        snips = { { first = 1, text = { "local a = 1", "local b = 2", "return a" }, hit_from = 2, hit_to = 2, lang = "lua" } },
+        snips = {
+          { first = 1, text = { "local a = 1", "local b = 2", "return a" }, hit_from = 2, hit_to = 2, lang = "lua" },
+        },
       },
     },
   }
@@ -278,7 +283,10 @@ end)
 
 describe("ui.chat: tools, tables and file links", function()
   local function render(e, opts, root)
-    return chat.render({ root = root, entries = { { role = "user", text = "q" }, vim.tbl_extend("force", { role = "ai", done = true, text = "" }, e) } }, nil, opts)
+    return chat.render({
+      root = root,
+      entries = { { role = "user", text = "q" }, vim.tbl_extend("force", { role = "ai", done = true, text = "" }, e) },
+    }, nil, opts)
   end
 
   it("lists what the AI read as a tree, with paths relative to the repository", function()
@@ -350,7 +358,8 @@ describe("ui.chat: tools, tables and file links", function()
   end)
 
   it("links files written without a line: paths, and bare names in backticks", function()
-    local r = render({ text = "See Docs/architecture.md and `README.md`, not README.md or Node and https://x.com/a.js" })
+    local r =
+      render({ text = "See Docs/architecture.md and `README.md`, not README.md or Node and https://x.com/a.js" })
     local files = {}
     for _, k in ipairs(r.links) do
       files[#files + 1] = k.ref.file .. ":" .. k.ref.line
@@ -373,9 +382,19 @@ describe("ui.chat: wrapping CJK text", function()
     local win = vim.api.nvim_get_current_win()
     vim.api.nvim_win_set_buf(win, buf)
     vim.wo[win].wrap, vim.wo[win].linebreak = true, true
-    chat.apply(buf, win, { entries = { { role = "user", text = "why?" }, { role = "ai", text = "Because.", done = true } } }, {})
+    chat.apply(
+      buf,
+      win,
+      { entries = { { role = "user", text = "why?" }, { role = "ai", text = "Because.", done = true } } },
+      {}
+    )
     assert.is_true(vim.wo[win].linebreak)
-    chat.apply(buf, win, { entries = { { role = "user", text = "なぜ？" }, { role = "ai", text = "在庫を先に確保するため。", done = true } } }, {})
+    chat.apply(buf, win, {
+      entries = {
+        { role = "user", text = "なぜ？" },
+        { role = "ai", text = "在庫を先に確保するため。", done = true },
+      },
+    }, {})
     assert.is_false(vim.wo[win].linebreak)
     vim.api.nvim_win_close(win, true)
   end)

@@ -221,14 +221,16 @@ function Adapter:terminal_command(opts)
       write = true,
       prompt = opts.prompt,
       resume = opts.resume,
-    }), opts.resume == true
+    }),
+      opts.resume == true
   end
   return M.build_interactive_args({
     cmd = self.cmd,
     thread_id = self.thread_id,
     model = self.model,
     extra_args = self.extra_args,
-  }), self.thread_id ~= nil
+  }),
+    self.thread_id ~= nil
 end
 
 ---@param request DifferRequest
@@ -246,9 +248,15 @@ function Adapter:send(request, cb)
 
   if vim.fn.executable(self.cmd) ~= 1 then
     vim.schedule(function()
-      fail(("`%s` was not found. Install the Codex CLI and log in (`codex login`), or set ai.codex.cmd."):format(self.cmd))
+      fail(
+        ("`%s` was not found. Install the Codex CLI and log in (`codex login`), or set ai.codex.cmd."):format(self.cmd)
+      )
     end)
-    return { cancel = function() finished = true end }
+    return {
+      cancel = function()
+        finished = true
+      end,
+    }
   end
 
   local resume = self.thread_id
@@ -260,7 +268,8 @@ function Adapter:send(request, cb)
     extra_args = self.extra_args,
   })
   -- A new thread starts with the instructions; a resumed one already has them.
-  local input = resume and request.prompt or ("<differ-instructions>\n" .. M.INSTRUCTIONS .. "\n</differ-instructions>\n\n" .. request.prompt)
+  local input = resume and request.prompt
+    or ("<differ-instructions>\n" .. M.INSTRUCTIONS .. "\n</differ-instructions>\n\n" .. request.prompt)
 
   local last_message ---@type string?
   local stderr = {}
@@ -280,7 +289,10 @@ function Adapter:send(request, cb)
     local item = ev.item
     if ev.type == "thread.started" then
       self.thread_id = ev.thread_id or self.thread_id
-    elseif (ev.type == "item.started" or ev.type == "item.updated" or ev.type == "item.completed") and type(item) == "table" then
+    elseif
+      (ev.type == "item.started" or ev.type == "item.updated" or ev.type == "item.completed")
+      and type(item) == "table"
+    then
       if item.type == "file_change" then
         return refuse("change files")
       elseif item.type == "mcp_tool_call" then
@@ -355,7 +367,11 @@ function Adapter:send(request, cb)
     vim.schedule(function()
       fail("could not start codex: " .. tostring(err))
     end)
-    return { cancel = function() finished = true end }
+    return {
+      cancel = function()
+        finished = true
+      end,
+    }
   end
 
   return {

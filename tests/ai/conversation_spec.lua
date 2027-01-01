@@ -12,7 +12,9 @@ describe("conversation with the mock adapter", function()
     local conv = conversation.new(adapter, function()
       changes = changes + 1
     end)
-    assert.is_true(conv:ask({ question = "why?", prompt = "P", label = "a.lua:1", meta = { path = "a.lua", line = 7 } }))
+    assert.is_true(
+      conv:ask({ question = "why?", prompt = "P", label = "a.lua:1", meta = { path = "a.lua", line = 7 } })
+    )
     assert.is_true(conv.busy)
     assert.are.equal(2, #conv.entries)
     wait(function()
@@ -42,19 +44,27 @@ describe("conversation with the mock adapter", function()
   end)
 
   it("records the tools the AI used", function()
-    local conv = conversation.new(mock.new({ tools = { { name = "Read", path = "/r/a.lua" }, { name = "Grep", pattern = "x" } } }))
+    local conv =
+      conversation.new(mock.new({ tools = { { name = "Read", path = "/r/a.lua" }, { name = "Grep", pattern = "x" } } }))
     conv:ask({ question = "q", prompt = "p" })
     wait(function()
       return not conv.busy
     end)
-    assert.are.same({ { id = "mock1", name = "Read", path = "/r/a.lua" }, { id = "mock2", name = "Grep", pattern = "x" } }, conv.entries[2].tools)
+    assert.are.same(
+      { { id = "mock1", name = "Read", path = "/r/a.lua" }, { id = "mock2", name = "Grep", pattern = "x" } },
+      conv.entries[2].tools
+    )
   end)
 
   it("plays the tools of a scripted answer one after another, then the answer", function()
     local adapter = mock.new({
       tool_delay_ms = 10,
       response = function()
-        return { message = "done", references = {}, tools = { { name = "Read", path = "/r/a.lua" }, { name = "Grep", pattern = "x" } } }
+        return {
+          message = "done",
+          references = {},
+          tools = { { name = "Read", path = "/r/a.lua" }, { name = "Grep", pattern = "x" } },
+        }
       end,
     })
     local order = {}

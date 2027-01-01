@@ -27,39 +27,67 @@ end
 -- Each step points at lines found by a pattern, so the steps stay right when the sample changes.
 local steps = {
   {
-    "src/routes/orders.ts", "export async function placeOrder", 4,
-    t("POST /orders lands here (server.ts routes it by method and path). Without customerId or items the request ends with 400 before anything is touched.",
-      "POST /ordersはここに来る（server.tsがメソッドとパスで振り分け）。customerIdかitemsが無ければ、何も触らずに400で終わる。"),
+    "src/routes/orders.ts",
+    "export async function placeOrder",
+    4,
+    t(
+      "POST /orders lands here (server.ts routes it by method and path). Without customerId or items the request ends with 400 before anything is touched.",
+      "POST /ordersはここに来る（server.tsがメソッドとパスで振り分け）。customerIdかitemsが無ければ、何も触らずに400で終わる。"
+    ),
   },
   {
-    "src/routes/orders.ts", "const reservation = await reserveStock", 3,
-    t("Stock is reserved first. If any item is short the answer is 409, and no payment is attempted.",
-      "最初に在庫を確保する。足りない商品があれば409を返し、決済には進まない。"),
+    "src/routes/orders.ts",
+    "const reservation = await reserveStock",
+    3,
+    t(
+      "Stock is reserved first. If any item is short the answer is 409, and no payment is attempted.",
+      "最初に在庫を確保する。足りない商品があれば409を返し、決済には進まない。"
+    ),
   },
   {
-    "src/inventory/stock.ts", "export async function reserveStock", 14,
-    t("One transaction: every product row is locked (FOR UPDATE), checked and decremented. The total comes from the prices, and a reservation row records what was taken, so it can be given back later.",
-      "1つのトランザクションで、商品行をロック（FOR UPDATE）→ 在庫確認 → 減算。合計金額は価格から計算し、確保した内容をreservationsに記録する（あとで戻せるように）。"),
+    "src/inventory/stock.ts",
+    "export async function reserveStock",
+    14,
+    t(
+      "One transaction: every product row is locked (FOR UPDATE), checked and decremented. The total comes from the prices, and a reservation row records what was taken, so it can be given back later.",
+      "1つのトランザクションで、商品行をロック（FOR UPDATE）→ 在庫確認 → 減算。合計金額は価格から計算し、確保した内容をreservationsに記録する（あとで戻せるように）。"
+    ),
   },
   {
-    "src/payments/charge.ts", "export async function chargeCard", 11,
-    t("The card is charged through the payment API. A declined card throws, which lands in the catch of placeOrder.",
-      "決済APIでカードに課金する。拒否されると例外になり、placeOrderのcatchに飛ぶ。"),
+    "src/payments/charge.ts",
+    "export async function chargeCard",
+    11,
+    t(
+      "The card is charged through the payment API. A declined card throws, which lands in the catch of placeOrder.",
+      "決済APIでカードに課金する。拒否されると例外になり、placeOrderのcatchに飛ぶ。"
+    ),
   },
   {
-    "src/orders/repository.ts", "export async function saveOrder", 13,
-    t("The order and its lines are written in their own transaction with status \"placed\".",
-      "注文と明細を、別のトランザクションでstatus \"placed\"として保存する。"),
+    "src/orders/repository.ts",
+    "export async function saveOrder",
+    13,
+    t(
+      'The order and its lines are written in their own transaction with status "placed".',
+      '注文と明細を、別のトランザクションでstatus "placed"として保存する。'
+    ),
   },
   {
-    "src/routes/orders.ts", "await publish(\"order.placed\"", 1,
-    t("order.placed goes to every subscriber (bus.ts awaits them one by one), then the new order is returned with 201.",
-      "order.placedを購読者に通知（bus.tsが順番にawaitする）し、作成した注文を201で返す。"),
+    "src/routes/orders.ts",
+    'await publish("order.placed"',
+    1,
+    t(
+      "order.placed goes to every subscriber (bus.ts awaits them one by one), then the new order is returned with 201.",
+      "order.placedを購読者に通知（bus.tsが順番にawaitする）し、作成した注文を201で返す。"
+    ),
   },
   {
-    "src/routes/orders.ts", "} catch (err) {", 3,
-    t("Any failure after the reservation gives the stock back and answers 402.\n⚠ If saveOrder fails after chargeCard, the card stays charged: nothing refunds it.",
-      "確保のあとで失敗すると在庫を戻して402を返す。\n⚠ chargeCardの後にsaveOrderが失敗すると、課金は返金されないまま残る。"),
+    "src/routes/orders.ts",
+    "} catch (err) {",
+    3,
+    t(
+      "Any failure after the reservation gives the stock back and answers 402.\n⚠ If saveOrder fails after chargeCard, the card stays charged: nothing refunds it.",
+      "確保のあとで失敗すると在庫を戻して402を返す。\n⚠ chargeCardの後にsaveOrderが失敗すると、課金は返金されないまま残る。"
+    ),
   },
 }
 
