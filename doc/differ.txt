@@ -42,6 +42,13 @@ selection) works where it makes sense.
 :Differ panes [files] [diff] [chat]
                                 Show exactly these panes.
 :Differ zoom                    The pane under the cursor full screen.
+:Differ commit [all]            The AI drafts the commit message for the
+                                staged changes (all: every change), using
+                                the diff, the recent commits and the review
+                                conversation (questions, applied / rejected
+                                / undone proposals, comments). Edit it; `:w`
+                                commits, `q` cancels (`<leader>dm`,
+                                `keys.commit`).
 :Differ lazygit [args]          lazygit in a floating window, in the
                                 repository; the review is read again when
                                 it exits (`<leader>dg` in differ's panes,

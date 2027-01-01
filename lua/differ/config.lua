@@ -98,6 +98,7 @@ M.defaults = {
     toggle_chat = "<leader>dc", -- show / hide the conversation pane (:Differ chat)
     toggle_files = "<leader>dl", -- show / hide the file list (:Differ files)
     toggle_diff = "<leader>dd", -- show / hide the diff pane (:Differ diff)
+    commit = "<leader>dm", -- the AI drafts the commit message for the staged changes (:Differ commit); :w commits
     lazygit = "<leader>dg", -- open lazygit in a floating window (:Differ lazygit); the review is read again when it exits
   },
 }

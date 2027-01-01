@@ -242,6 +242,10 @@ differ writes the file itself, the diff pane refreshes, and the next question te
 
 Only the Claude Code option edits anything.
 
+### AI-written commit messages
+
+`:Differ commit` (`<leader>dm` in differ's panes) has the AI draft the commit message for the staged changes. Unlike tools that only look at the diff, it also reads **the review conversation**: what you asked, which proposed changes you applied, rejected or undid, and your review comments — so the message can say *why*, in the style of your recent commits. The draft opens in a small window: edit it, `:w` commits, `q` cancels. Nothing is committed until you write it. `:Differ commit all` commits every change (unstaged and untracked too). Files in `ai.exclude` are named but their diff is not sent.
+
 ### Commit with lazygit
 
 Review, apply what the AI proposed, then commit — without leaving Neovim. `:Differ lazygit` (`<leader>dg` in differ's panes) opens [lazygit](https://github.com/jesseduffield/lazygit) in a floating window, in the repository under review (or the one around the current file). Stage, commit, stash or discard there; when lazygit exits, differ reads the changes again and reloads the buffers of files that changed. Arguments go to lazygit (`:Differ lazygit log`). Set the command and the window size in `lazygit = { cmd, width, height, border }`.
@@ -273,6 +277,7 @@ Buffer-local, all configurable in `keys` (set one to `false` to disable it).
 | any | `q` | close |
 | any | `<C-c>` | cancel the running request |
 | any | `<leader>dl` / `<leader>dc` / `<leader>dd` | show / hide the file list / the chat / the diff |
+| any | `<leader>dm` | AI-drafted commit message |
 | any | `<leader>dg` | open lazygit |
 | any | `<leader>dz` | zoom the pane under the cursor; again: back to the panes shown before |
 | any | `]w` `[w` | next / previous pane (while zoomed: show that pane full screen) |
@@ -330,6 +335,7 @@ Everything is one command, `:Differ`, with a subcommand. `<Tab>` completes the s
 | `:Differ chat` / `:Differ files` / `:Differ diff` | show or hide a pane (`:Differ files list\|tree` picks the file list's view) |
 | `:Differ panes [files] [diff] [chat]` / `:Differ zoom` | choose the panes / one pane full screen |
 | **Git** | |
+| `:Differ commit [all]` | the AI drafts the commit message from the staged diff and the review conversation; `:w` commits |
 | `:Differ lazygit [args]` | lazygit in a floating window, in the repository; the review is read again when it exits |
 | `:Differ refresh` / `:Differ close` | reload from git / close |
 

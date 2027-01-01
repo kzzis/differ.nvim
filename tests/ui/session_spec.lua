@@ -2697,6 +2697,89 @@ describe("review session (headless UI)", function()
     end)
   end)
 
+  describe(":Differ commit", function()
+    local commit = require("differ.review.commit")
+    local saved = {}
+    local ident = { GIT_AUTHOR_NAME = "t", GIT_AUTHOR_EMAIL = "t@t", GIT_COMMITTER_NAME = "t", GIT_COMMITTER_EMAIL = "t@t" }
+    before_each(function()
+      for k, v in pairs(ident) do
+        saved[k] = vim.env[k]
+        vim.env[k] = v
+      end
+    end)
+    after_each(function()
+      commit.close()
+      for k in pairs(ident) do
+        vim.env[k] = saved[k]
+      end
+    end)
+
+    it("drafts the message from the conversation and the staged diff; :w commits", function()
+      local seen
+      config.setup({ ai = { provider = "mock", mock = { response = function(req)
+        seen = req.prompt
+        return { message = "```\nfix: refund the card\n\nBecause the order failed.\n```", references = {} }
+      end } } })
+      session.open()
+      wait(function()
+        return session.get() ~= nil and #session.get().files > 0
+      end)
+      local S = session.get()
+      table.insert(S.conv.entries, { role = "user", text = "why is the card not refunded?" })
+      table.insert(S.conv.entries, { role = "ai", text = "…", done = true, references = {},
+        edits = { { file = "a.lua", old = "1", new = "ONE", description = "refund on failure", state = "applied" },
+                  { file = "b.lua", old = "x", new = "y", state = "rejected" } } })
+      h.git(dir, "add", "a.lua")
+      vim.cmd("Differ commit")
+      local buf = commit.current.buf
+      wait(function()
+        return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == "fix: refund the card"
+      end, "no draft")
+      assert.is_truthy(seen:find("asked: why is the card not refunded?", 1, true))
+      assert.is_truthy(seen:find("proposed change to a.lua (applied): refund on failure", 1, true))
+      assert.is_truthy(seen:find("proposed change to b.lua (rejected)", 1, true))
+      assert.is_truthy(seen:find("+FIFTEEN", 1, true)) -- the staged diff
+      assert.is_falsy(seen:find("+new", 1, true)) -- c.lua is not staged
+      assert.is_truthy(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"):find("#   a.lua", 1, true))
+      vim.api.nvim_buf_call(buf, function()
+        vim.cmd("write")
+      end)
+      assert.is_nil(commit.current)
+      assert.are.equal("fix: refund the card\n\nBecause the order failed.",
+        vim.trim(h.git(dir, "log", "-1", "--format=%B")))
+      assert.are.equal("", vim.trim(h.git(dir, "diff", "--cached", "--name-only")))
+    end)
+
+    it("commit all stages everything; q cancels; nothing staged is reported", function()
+      config.setup({ ai = { provider = "mock", mock = { response = function()
+        return { message = "chore: all", references = {} }
+      end } } })
+      local msgs, orig = {}, vim.notify
+      vim.notify = function(m) msgs[#msgs + 1] = m end
+      vim.cmd("Differ commit")
+      assert.is_truthy(msgs[#msgs]:find("Nothing is staged", 1, true))
+      vim.cmd("Differ commit all")
+      local buf = commit.current.buf
+      vim.api.nvim_buf_call(buf, function() vim.cmd("normal q") end)
+      assert.is_nil(commit.current)
+      assert.is_truthy(msgs[#msgs]:find("Nothing was committed", 1, true))
+      vim.cmd("Differ commit all")
+      buf = commit.current.buf
+      wait(function()
+        return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == "chore: all"
+      end)
+      vim.api.nvim_buf_call(buf, function() vim.cmd("write") end)
+      vim.notify = orig
+      assert.are.equal("chore: all", vim.trim(h.git(dir, "log", "-1", "--format=%s")))
+      assert.are.equal("", vim.trim(h.git(dir, "status", "--porcelain")))
+    end)
+
+    it("cleans the answer and reads the message without comment lines", function()
+      assert.are.equal("feat: x", commit.clean('"feat: x"'))
+      assert.are.equal("a\n\nb", commit.message({ "", "a", "", "b", "", "# comment", "#   f" }))
+    end)
+  end)
+
   describe("lazygit", function()
     local LAZYGIT = vim.fn.fnamemodify("tests/fixtures/fake-lazygit.sh", ":p")
 

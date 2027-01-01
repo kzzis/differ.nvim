@@ -905,6 +905,7 @@ local function setup_keymaps()
   for _, buf in ipairs(panes) do
     map(buf, "cancel", M.cancel, "cancel the AI request")
     map(buf, "lazygit", function() require("differ.lazygit").open() end, "open lazygit")
+    map(buf, "commit", function() require("differ.review.commit").open() end, "draft the commit message with the AI")
     map(buf, "terminal", M.terminal, "continue in the AI tool's own UI")
   end
   map(b.chat, "open_ref", M.open_ref, "show the referenced code")

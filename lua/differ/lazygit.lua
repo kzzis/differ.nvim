@@ -23,10 +23,14 @@ local function repo_root()
     return s.root
   end
   local name = vim.api.nvim_buf_get_name(0)
-  local from = (name ~= "" and vim.bo.buftype == "" and vim.fs.dirname(name)) or vim.fn.getcwd()
-  local out = vim.fn.systemlist({ "git", "-C", from, "rev-parse", "--show-toplevel" })
-  if vim.v.shell_error == 0 and out[1] and out[1] ~= "" then
-    return out[1]
+  local file_dir = name ~= "" and vim.bo.buftype == "" and vim.fs.dirname(name) or nil
+  for _, from in ipairs(file_dir and { file_dir, vim.fn.getcwd() } or { vim.fn.getcwd() }) do
+    if from and vim.fn.isdirectory(from) == 1 then
+      local out = vim.fn.systemlist({ "git", "-C", from, "rev-parse", "--show-toplevel" })
+      if vim.v.shell_error == 0 and out[1] and out[1] ~= "" then
+        return out[1]
+      end
+    end
   end
 end
 

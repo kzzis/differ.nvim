@@ -242,6 +242,10 @@ diff だけではありません。中央のペインに表示したソース（
 
 何かを編集するのは Claude Code を選んだときだけです。
 
+### AI が書くコミットメッセージ
+
+`:Differ commit`（differ のペインでは `<leader>dm`）で、ステージした変更のコミットメッセージを AI が下書きします。差分だけを見るツールと違い、**レビューでの会話**も読みます。何を質問したか、どの変更提案を適用・却下・取り消したか、レビューコメント ── だから「なぜ」を書けます。文体は最近のコミットに合わせます。下書きは小さなウィンドウに開くので、直して `:w` でコミット、`q` でやめます。書き込むまでコミットはされません。`:Differ commit all` はすべての変更（未ステージ・未追跡も）をコミットします。`ai.exclude` のファイルは名前だけ伝え、差分は送りません。
+
 ### lazygit でコミット
 
 レビューして、AI の提案を適用して、そのままコミット ── Neovim を離れずに済みます。`:Differ lazygit`（differ のペインでは `<leader>dg`）で、レビュー中のリポジトリ（なければ今のファイルのリポジトリ）を対象に [lazygit](https://github.com/jesseduffield/lazygit) をフロートウィンドウで開きます。そこでステージ・コミット・stash・破棄などを行い、lazygit を終了すると、differ が変更を読み直し、変わったファイルのバッファも再読み込みします。引数は lazygit に渡されます（`:Differ lazygit log`）。コマンドとウィンドウの大きさは `lazygit = { cmd, width, height, border }` で設定できます。
@@ -273,6 +277,7 @@ diff だけではありません。中央のペインに表示したソース（
 | すべて | `q` | 閉じる |
 | すべて | `<C-c>` | 実行中のリクエストをキャンセル |
 | すべて | `<leader>dl` / `<leader>dc` / `<leader>dd` | ファイル一覧／チャット／diff を表示・非表示 |
+| すべて | `<leader>dm` | AI によるコミットメッセージ |
 | すべて | `<leader>dg` | lazygit を開く |
 | すべて | `<leader>dz` | カーソルのあるペインを全画面に。もう一度で元に戻す |
 | すべて | `]w` `[w` | 次／前のペイン（ズーム中はそのペインを全画面に） |
@@ -330,6 +335,7 @@ diff だけではありません。中央のペインに表示したソース（
 | `:Differ chat` / `:Differ files` / `:Differ diff` | ペインの表示・非表示（`:Differ files list\|tree` でファイル一覧の表示形式） |
 | `:Differ panes [files] [diff] [chat]` / `:Differ zoom` | 表示するペインを選ぶ／1 つを全画面に |
 | **Git** | |
+| `:Differ commit [all]` | ステージした差分とレビューの会話から AI がコミットメッセージを下書き。`:w` でコミット |
 | `:Differ lazygit [引数]` | リポジトリで lazygit をフロート表示。終了するとレビューを読み直す |
 | `:Differ refresh` / `:Differ close` | git から再読み込み／閉じる |
 

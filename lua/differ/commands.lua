@@ -111,6 +111,9 @@ M.subcommands = {
   { name = "zoom", alias = "DifferZoom", desc = "the pane under the cursor full screen; again: back",
     run = function() session().zoom() end },
   -- git
+  { name = "commit", complete = { "all" },
+    desc = "the AI drafts the commit message for the staged changes (commit all: every change), using the review conversation; edit it, :w commits",
+    run = function(_, args) require("differ.review.commit").open(args[1] == "all") end },
   { name = "lazygit",
     desc = "lazygit in a floating window, in the repository (the review is read again when it exits)",
     run = function(_, args) require("differ.lazygit").open(args) end },
