@@ -6,6 +6,20 @@ commands; such changes are listed under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- Issue templates (bug report with `:checkhealth differ`, feature request), a pull request template,
+  `CONTRIBUTING.md` and `SECURITY.md`.
+- CI: a type check with lua-language-server (`make typecheck`), and the tests on macOS too.
+- Dependabot keeps the GitHub Actions up to date.
+- A release badge in the README, and a social preview image (`assets/social-preview.png`).
+
+### Fixed
+
+- Type annotations that did not match the code (the chat's `apply`, `:Differ commit`, the search tool).
+- No deprecated APIs on newer Neovim: `vim.text.diff` (0.12+) and `nvim_win_resize` (0.13+) are used where they
+  exist, `vim.diff` and `nvim_win_set_width` on 0.11.
+
 ## [0.1.0] - 2027-01-01
 
 The first release.

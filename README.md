@@ -4,6 +4,7 @@
 
 <p>
 <a href="https://github.com/kzzis/differ.nvim/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/kzzis/differ.nvim/test.yml?branch=main&style=flat-square&label=tests" alt="tests"></a>
+<a href="https://github.com/kzzis/differ.nvim/releases/latest"><img src="https://img.shields.io/github/v/release/kzzis/differ.nvim?style=flat-square&label=release&color=8cf8f7" alt="latest release"></a>
 <img src="https://img.shields.io/badge/Neovim-0.11%2B-57A143?style=flat-square&logo=neovim&logoColor=white" alt="Neovim 0.11+">
 <img src="https://img.shields.io/badge/Lua-2C2D72?style=flat-square&logo=lua&logoColor=white" alt="Lua">
 <img src="https://img.shields.io/badge/Claude_Code-D97757?style=flat-square&logo=claude&logoColor=white" alt="Claude Code">

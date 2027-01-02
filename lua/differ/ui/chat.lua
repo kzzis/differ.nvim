@@ -668,11 +668,6 @@ function M.has_cjk(lines)
   return false
 end
 
---- Write the conversation into the chat buffer. Follows the end of the text when the cursor
---- is already there or a new message was added; otherwise leaves the view alone.
----@param buf integer
----@param win integer?
----@param conv DifferConversation
 --- Groups of the bands that hold code exactly as it is in a file (proposed changes, snippets): the
 --- Markdown highlighting must not touch them, or it would hide the backticks and asterisks of the code.
 M.VERBATIM = { DifferEditAdd = true, DifferEditDel = true, DifferSnippet = true, DifferSnippetHit = true }
@@ -709,9 +704,17 @@ function M.exclude_verbatim(buf, bands, count)
   if #ranges == 0 then
     ranges[1] = { 0, 0, 0, 0 }
   end
+  -- set_included_regions is how Neovim's own injections limit a parser to parts of a buffer; it is marked
+  -- private in the annotations, but it is the way to keep rows out of the parse
+  ---@diagnostic disable-next-line: invisible
   pcall(parser.set_included_regions, parser, { ranges })
 end
 
+--- Write the conversation into the chat buffer. Follows the end of the text when the cursor
+--- is already there or a new message was added; otherwise leaves the view alone.
+---@param buf integer
+---@param win integer?
+---@param conv DifferConversation
 ---@param keys table<string, string|false>?
 ---@return table<integer, DifferReference> refmap
 function M.apply(buf, win, conv, keys)

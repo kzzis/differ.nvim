@@ -1,3 +1,5 @@
+local compat = require("differ.compat")
+
 local M = {}
 
 ---@class DifferLayout
@@ -217,7 +219,7 @@ function M.fit(layout, cfg)
   for _, name in ipairs({ "files", "chat" }) do
     local w = layout.wins[name]
     if name ~= wide and w and vim.api.nvim_win_is_valid(w) then
-      vim.api.nvim_win_set_width(w, widths[name])
+      compat.set_width(w, widths[name])
     end
   end
 end

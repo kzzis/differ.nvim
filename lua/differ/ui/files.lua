@@ -74,8 +74,8 @@ end
 ---@class DifferFilesOpts
 ---@field width integer window width
 ---@field view "list"|"tree"? layout of the list (default "list")
----@field icon fun(name: string): string?, string? icon provider (default: M.default_icon)
----@field dir_icon fun(name: string): string?, string? directory icon provider for the tree (default: M.default_dir_icon)
+---@field icon (fun(name: string): string?, string?)? icon provider (default: M.default_icon)
+---@field dir_icon (fun(name: string): string?, string?)? directory icon provider for the tree (default: M.default_dir_icon)
 ---@field collapsed table<string, boolean>? tree view: directories (repository-relative paths) shown closed
 
 --- Where each file ended up on screen.

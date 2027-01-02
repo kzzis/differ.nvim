@@ -1,3 +1,4 @@
+local compat = require("differ.compat")
 local syntax = require("differ.ui.syntax")
 
 local M = {}
@@ -119,7 +120,7 @@ function M.word_ranges(a, b)
     end
     return table.concat(parts, "\n") .. "\n"
   end
-  local ok, idx = pcall(vim.diff, joined(ta), joined(tb), { result_type = "indices", algorithm = "myers" })
+  local ok, idx = pcall(compat.diff, joined(ta), joined(tb), { result_type = "indices", algorithm = "myers" })
   if not ok or not idx then
     return nil
   end

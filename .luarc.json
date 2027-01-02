@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "LuaJIT",
+  "workspace.library": [
+    "$VIMRUNTIME/lua",
+    "${3rd}/luv/library"
+  ],
+  "workspace.checkThirdParty": false,
+  "workspace.ignoreDir": [
+    "tests",
+    "demo",
+    ".deps",
+    "docs"
+  ],
+  "diagnostics.globals": [
+    "vim"
+  ],
+  "diagnostics.disable": [
+    "need-check-nil",
+    "undefined-field",
+    "inject-field",
+    "param-type-mismatch",
+    "assign-type-mismatch"
+  ]
+}
